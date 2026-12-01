@@ -1,3 +1,4 @@
+<!-- RDZ · equipements-agent · v2 · 2026-12-01 · plans : boutons « Plans » dans la ronde (points colorés selon l'état, toucher un point ouvre le contrôle) et « 🗺 Voir sur le plan » dans le contrôle (équipement qui clignote) ; l'agent peut indiquer la nouvelle position d'un équipement déplacé ou pas encore placé — enregistrée dans le contrôle (plan_x/plan_y) et validée au bureau. Plans gardés sur le téléphone (Cache Storage « rdz-eq-plans ») pour le hors-réseau. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
 <!-- RDZ · equipements-agent · v1 · 2026-12-01 · création (RDZSync v5 collé tel quel, variante sans badge flottant : indicateur propre en bas d'écran) : ronde « Équipements de sécurité » pour l'agent — choix du site, liste triée (en retard → bientôt → jamais contrôlé → plus ancien), scan QR (équipement ?e=CODE ou zone ?z=CODE, aussi depuis l'appareil photo du téléphone), questionnaire par type (Oui/Non + gravité, date de révision relevée, n° gravé), « Tout conforme » en un geste, introuvable, 2 photos, remarque. Écriture via RDZSync v4 (eq_controles + photos bucket equipements-photos) ; anomalie → rapport main courante journal_entrees (si activé) + alerte mail/WhatsApp aux personnes configurées. Données du site gardées sur le téléphone : la ronde fonctionne sans réseau. -->
 <!DOCTYPE html>
 <html lang="fr">
@@ -111,6 +112,21 @@ details.more summary{font-weight:700;font-size:14.5px;cursor:pointer;color:#444}
 #sync-bar{position:fixed;left:0;right:0;bottom:0;z-index:120;background:#1a1a1a;color:#fff;padding:10px 14px calc(10px + env(safe-area-inset-bottom));font-size:14px;display:flex;flex-direction:column;gap:8px}
 #sync-bar .l{display:flex;gap:14px;flex-wrap:wrap}
 #sync-bar .btn{padding:11px;font-size:14.5px}
+/* ── Plans (étape 4) ── */
+#plan-wrap{position:fixed;inset:0;z-index:180;background:#f4f4f4;display:flex;flex-direction:column}
+#plan-wrap .pv-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:#fff;border-bottom:1px solid var(--line);font-size:16px}
+#plan-wrap .pv-scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#e4e4e4}
+#plan-wrap .pv-canvas{position:relative;margin:0 auto}
+#plan-wrap .pv-canvas.pick{cursor:crosshair;outline:3px solid #1d4ed8;outline-offset:-3px}
+#plan-wrap .pv-canvas img{display:block;width:100%;height:auto}
+#plan-wrap .pv-bar{background:#fff;border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+#plan-wrap .pv-msg{font-size:14px;color:#444}
+.pmk{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.55)}
+.pmk.focus{width:30px;height:30px;margin:-15px 0 0 -15px;animation:pvpulse 1s infinite;z-index:2}
+.pmk.prop{width:30px;height:30px;margin:-15px 0 0 -15px;background:rgba(29,78,216,.15);border:3px dashed #1d4ed8;box-shadow:none;z-index:3}
+@keyframes pvpulse{0%{box-shadow:0 0 0 0 rgba(215,25,32,.8)}100%{box-shadow:0 0 0 18px rgba(215,25,32,0)}}
+.pzr{position:absolute;border:2px dashed #d71920;background:rgba(215,25,32,.07);pointer-events:none}
+.pzr span{position:absolute;left:3px;top:1px;font-size:11px;font-weight:700;color:#d71920;background:rgba(255,255,255,.85);padding:0 3px;white-space:nowrap}
 </style>
 <style id="rdz-harmonisation">
 
@@ -507,13 +523,16 @@ async function refreshSiteList(){
   C.siteList = [...m.values()].sort((a,b) => a.nom.localeCompare(b.nom));
 }
 async function refreshSite(id){
-  const [e, z, d] = await Promise.all([
+  const [e, z, d, pl] = await Promise.all([
     sb.from('eq_elements').select('*').eq('site_id', id).eq('actif', true).limit(5000),
     sb.from('eq_zones').select('*').eq('site_id', id).eq('actif', true),
-    sb.from('eq_dernier_controle').select('id,element_id,fait_at,resultat,niveau_anomalie,agent_nom,anomalie_statut,revision_date').eq('site_id', id).limit(5000)
+    sb.from('eq_dernier_controle').select('id,element_id,fait_at,resultat,niveau_anomalie,agent_nom,anomalie_statut,revision_date').eq('site_id', id).limit(5000),
+    sb.from('eq_plans').select('*').eq('site_id', id)
   ]);
   if(e.error) throw e.error; if(z.error) throw z.error; if(d.error) throw d.error;
-  C.sites[id] = { elements: e.data || [], zones: z.data || [], derniers: d.data || [], at: new Date().toISOString() };
+  const plans = pl.error ? [] : (pl.data || []);   // table absente avant migration-equipements-plans.sql
+  C.sites[id] = { elements: e.data || [], zones: z.data || [], derniers: d.data || [], plans, at: new Date().toISOString() };
+  cachePlanImages(plans);
 }
 
 /* Dernier contrôle connu : serveur + contrôles faits sur ce téléphone (même hors ligne). */
@@ -608,6 +627,7 @@ function screenRonde(){
   $('#app').innerHTML = `
     <div class="kpis"><div class="kpi late"><b>${n('late')}</b><span>Retard</span></div><div class="kpi soon"><b>${n('soon')}</b><span>Bientôt</span></div><div class="kpi"><b>${n('never')}</b><span>Jamais</span></div><div class="kpi done"><b>${n('done')}</b><span>Aujourd'hui</span></div></div>
     <button class="btn red" onclick="openScan()">📷 Scanner un QR code</button>
+    ${(sd.plans||[]).length ? `<div class="sec-h">Plans</div><div class="chips">${sd.plans.slice().sort((x,y) => (x.batiment||'').localeCompare(y.batiment||'') || rangNiveau(x.niveau) - rangNiveau(y.niveau)).map(p => `<button class="chip" onclick="openPlanId('${p.id}')">🗺 ${esc(plabel(pkey(p)))}</button>`).join('')}</div>` : ''}
     ${sd.zones.length ? `<div class="sec-h">Zones</div><div class="chips">${sd.zones.map(z => `<button class="chip" onclick="show(()=>screenZone('${z.id}'))">🗂 ${esc(z.nom)}</button>`).join('')}</div>` : ''}
     <div class="sec-h">Équipements</div>
     ${bats.length > 1 ? `<div class="chips"><button class="chip ${FILTER.bat ? '' : 'on'}" onclick="FILTER.bat='';screenRonde()">Tous</button>${bats.map(b => `<button class="chip ${FILTER.bat === b ? 'on' : ''}" onclick="FILTER.bat=${esc(JSON.stringify(b))};screenRonde()">${esc(b)}</button>`).join('')}</div>` : ''}
@@ -648,7 +668,7 @@ function screenControl(elId){
   const el = siteData().elements.find(e => e.id === elId);
   if(!el){ toast('Équipement introuvable'); return; }
   if(!CUR || CUR.el.id !== elId){
-    CUR = { el, rep:{}, photos:[], remarque:'', nouvel_emplacement:'', numero_releve:'', dirty:false, introuvable:false };
+    CUR = { el, rep:{}, photos:[], remarque:'', nouvel_emplacement:'', numero_releve:'', plan_x:null, plan_y:null, dirty:false, introuvable:false };
   }
   const t = typeOf(el.type_id), qs = questionsOf(el.type_id), d = dernier(el.id), st = statut(el);
   setHeader(elName(el), SITE.nom, true);
@@ -659,6 +679,7 @@ function screenControl(elId){
       <div class="l">${esc(lieu(el))}${el.numero ? ' · N° ' + esc(el.numero) : ''} · <span class="code">${esc(el.code)}</span></div>
       <div class="x">${d ? `Dernier contrôle : <b>${dmyhm(d.fait_at)}</b>${d.agent_nom ? ' par ' + esc(d.agent_nom) : ''} — ${d.resultat === 'conforme' ? '<span class="tag t-ok">Conforme</span>' : '<span class="tag t-crit">Anomalie</span>'}` : 'Jamais contrôlé'}<br>À contrôler tous les ${freqOf(el)} jours${d ? ' · <b>' + esc(st.txt) + '</b>' : ''}${el.infos ? '<br>📌 ' + esc(el.infos) : ''}${el.hors_ronde ? '<br><span class="tag t-grey">Hors ronde</span>' : ''}</div>
     </div>
+    ${planFor(el) ? `<button class="btn" style="margin-bottom:12px" onclick="openPlanEl('${el.id}')">🗺 ${el.plan_x != null ? 'Voir sur le plan' : 'Plan de l\'étage (équipement pas encore placé)'}${CUR.plan_x != null ? ' — nouvelle position notée ✓' : ''}</button>` : ''}
     ${qs.length ? `<div class="row2" style="margin-bottom:12px"><button class="btn ok" onclick="allYes()">✓ Tout conforme</button><button class="btn" onclick="introuvable()">❓ Introuvable</button></div>` : '<div class="info">Aucune question pour ce type : vérifiez le paramétrage. Vous pouvez quand même signaler une anomalie dans la remarque.</div>'}
     <div id="c-qs">${qs.map(q => qHtml(q)).join('')}</div>
     <label class="f">Photos ${hasNo() ? '(recommandée pour l\'anomalie)' : '(facultatif)'}</label>
@@ -756,6 +777,7 @@ function validate(){
     ronde_id: `${SITE.id}|${agentNom()}|${ymd(now)}`, main_courante: false,
     anomalie_statut: r.resultat === 'conforme' ? null : 'ouverte'
   };
+  if(CUR.plan_x != null){ row.plan_x = CUR.plan_x; row.plan_y = CUR.plan_y; }
   const wantMC = r.resultat !== 'conforme' && C.reglages.main_courante !== false;
   row.main_courante = wantMC;
   RDZSync.save({ module: MODULE, table:'eq_controles', row, op:'upsert', onConflict:'id', bucket: BUCKET, photoField:'photo_url',
@@ -890,6 +912,77 @@ function sendPhotosNow(){
   if(!navigator.onLine){ toast('Pas de réseau : les photos partiront plus tard'); return; }
   RDZSync.flushText(); RDZSync.flushPhotos(true); toast('Envoi des photos lancé (consomme votre forfait si vous êtes en 4G/5G)');
 }
+
+
+/* ───────────── Plans (étape 4) ─────────────
+   Plans du site gardés sur le téléphone : la liste dans le cache, les images dans le Cache
+   Storage du navigateur ('rdz-eq-plans'), pour les afficher même en sous-sol sans réseau.
+   L'agent ne déplace jamais l'équipement lui-même : la position qu'il indique part avec le
+   contrôle (plan_x / plan_y) et sera validée au bureau (paramétrage, onglet Plans). */
+const PLAN_CACHE = 'rdz-eq-plans';
+let PV = null;   // plan affiché : { key, focus, mode, zoom }
+function pkey(o){ return (o.batiment || '') + '|' + (o.niveau || ''); }
+function plabel(k){ const [b, n] = k.split('|'); return [b, n].filter(Boolean).join(' · ') || 'Plan'; }
+function plansOf(){ return siteData().plans || []; }
+function planFor(el){ return plansOf().find(p => pkey(p) === pkey(el)); }
+async function cachePlanImages(plans){
+  if(!('caches' in window)) return;
+  try{
+    const c = await caches.open(PLAN_CACHE);
+    for(const p of plans){ if(p.image_url && !(await c.match(p.image_url))){ try{ await c.add(p.image_url); }catch(e){} } }
+  }catch(e){}
+}
+async function planSrc(url){
+  try{
+    if('caches' in window){ const r = await caches.match(url); if(r) return URL.createObjectURL(await r.blob()); }
+  }catch(e){}
+  return url;
+}
+const ST_COL = { late:'#d71920', soon:'#c79300', never:'#777', ok:'#1b7a3d', done:'#1b7a3d' };
+async function openPlan(key, focusId, mode){
+  const p = plansOf().find(x => pkey(x) === key); if(!p){ toast('Pas de plan pour cet étage'); return; }
+  PV = { key, focus: focusId || null, mode: mode || 'view', zoom: focusId ? 2 : 1, src: await planSrc(p.image_url), pick:false };
+  const w = document.createElement('div'); w.id = 'plan-wrap';
+  document.body.appendChild(w);
+  renderPlan();
+  setTimeout(() => { const m = document.querySelector('#plan-wrap .pmk.focus'); if(m) m.scrollIntoView({ block:'center', inline:'center' }); }, 120);
+}
+function openPlanEl(id){ const e = siteData().elements.find(v => v.id === id); if(e) openPlan(pkey(e), id, 'control'); }
+function openPlanId(id){ const p = plansOf().find(v => v.id === id); if(p) openPlan(pkey(p), null, 'view'); }
+function closePlan(){ const w = document.getElementById('plan-wrap'); if(w) w.remove(); PV = null; if(CUR) screenControl(CUR.el.id); }
+function planZoom(d){ const Z = [1, 1.5, 2, 3, 4]; PV.zoom = Z[Math.max(0, Math.min(Z.length-1, Z.indexOf(PV.zoom) + d))]; document.getElementById('pv-canvas').style.width = (PV.zoom*100) + '%'; document.getElementById('pv-z').textContent = Math.round(PV.zoom*100) + ' %'; }
+function renderPlan(){
+  const w = document.getElementById('plan-wrap'); if(!w || !PV) return;
+  const els = siteData().elements.filter(e => pkey(e) === PV.key && e.plan_x != null && (FILTER.hr || !e.hors_ronde || e.id === PV.focus));
+  const zones = siteData().zones.filter(z => z.plan_rect && (pkey(z) === PV.key || (!z.batiment && !z.niveau)));
+  const f = PV.focus ? siteData().elements.find(e => e.id === PV.focus) : null;
+  const prop = CUR && f && CUR.el.id === f.id && CUR.plan_x != null ? CUR : null;
+  let bar = '';
+  if(PV.mode === 'control' && f){
+    if(PV.pick) bar = `<div class="pv-msg">👆 Touchez le plan à l'endroit où se trouve l'équipement.</div><button class="btn" onclick="PV.pick=false;renderPlan()">Annuler</button>`;
+    else bar = (prop ? `<div class="pv-msg">✓ Nouvelle position indiquée (point bleu). Elle sera validée au bureau.</div>` : (f.plan_x == null ? '<div class="pv-msg">Cet équipement n\'est pas encore placé sur le plan.</div>' : ''))
+      + `<div class="row2"><button class="btn" onclick="PV.pick=true;renderPlan()">📍 ${f.plan_x == null && !prop ? 'Indiquer où il se trouve' : 'Il n\'est plus ici : indiquer le nouvel endroit'}</button>${prop ? '<button class="btn" onclick="clearPick()">Annuler la position</button>' : ''}</div>
+        <button class="btn red" onclick="closePlan()">Retour au contrôle</button>`;
+  } else bar = '<div class="pv-msg">Touchez un point pour ouvrir le contrôle de l\'équipement.</div><button class="btn red" onclick="closePlan()">Fermer le plan</button>';
+  w.innerHTML = `<div class="pv-top"><b>🗺 ${esc(plabel(PV.key))}</b><span style="flex:1"></span><button class="btn sm" onclick="planZoom(-1)">−</button><span id="pv-z" style="min-width:52px;text-align:center">${Math.round(PV.zoom*100)} %</span><button class="btn sm" onclick="planZoom(1)">＋</button></div>
+    <div class="pv-scroll"><div class="pv-canvas ${PV.pick ? 'pick' : ''}" id="pv-canvas" style="width:${PV.zoom*100}%" onclick="planTap(event)">
+      <img src="${esc(PV.src)}" alt="Plan" draggable="false" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'state-msg',textContent:'Plan non disponible sans réseau sur ce téléphone. Ouvrez le site une fois avec du réseau.'}))">
+      ${zones.map(z => { const r = z.plan_rect; return `<div class="pzr" style="left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%"><span>${esc(z.nom)}</span></div>`; }).join('')}
+      ${els.map(e => { const st = statut(e); return `<div class="pmk ${e.id === PV.focus ? 'focus' : ''}" data-id="${e.id}" style="left:${e.plan_x}%;top:${e.plan_y}%;background:${ST_COL[st.k] || '#777'}" title="${esc(elName(e) + ' — ' + (e.emplacement||''))}"></div>`; }).join('')}
+      ${prop ? `<div class="pmk prop" style="left:${prop.plan_x}%;top:${prop.plan_y}%"></div>` : ''}
+    </div></div>
+    <div class="pv-bar">${bar}</div>`;
+}
+function planTap(ev){
+  if(!PV) return;
+  const cv = document.getElementById('pv-canvas'), r = cv.getBoundingClientRect();
+  const x = Math.round((ev.clientX - r.left) / r.width * 10000) / 100, y = Math.round((ev.clientY - r.top) / r.height * 10000) / 100;
+  if(PV.pick && CUR){ CUR.plan_x = Math.max(0, Math.min(100, x)); CUR.plan_y = Math.max(0, Math.min(100, y)); CUR.dirty = true; PV.pick = false; renderPlan(); toast('Position notée'); return; }
+  const mk = ev.target.closest('.pmk[data-id]');
+  if(mk && PV.mode === 'view'){ const id = mk.dataset.id; const w = document.getElementById('plan-wrap'); if(w) w.remove(); PV = null; openControl(id); }
+  else if(mk && PV.mode === 'control'){ const e = siteData().elements.find(v => v.id === mk.dataset.id); if(e) toast(elName(e) + ' — ' + (e.emplacement||'')); }
+}
+function clearPick(){ if(CUR){ CUR.plan_x = null; CUR.plan_y = null; } renderPlan(); }
 
 /* ───────────── Démarrage ───────────── */
 (async function init(){
