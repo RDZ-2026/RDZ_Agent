@@ -1,3 +1,4 @@
+<!-- RDZ · equipements-config · v3 · 2026-12-01 · rubrique « 🔔 Modifications à valider » (déplacements, nouveaux emplacements, n° gravés signalés par les agents, tous sites) avec compteur sur l'accueil et sur chaque site ; Accepter / Ignorer clôt aussi les signalements plus anciens du même équipement. Option B validée par Laurent : un déplacement n'est pas une anomalie (pas de main courante). -->
 <!-- RDZ · equipements-config · v2 · 2026-12-01 · onglet « 🗺 Plans » par site : un plan par bâtiment + niveau (image JPG/PNG ou 1re page d'un PDF, bucket equipements-plans, table eq_plans), placement des équipements (clic puis clic, points déplaçables, enchaînement automatique sur le suivant à placer), zones tracées en rectangle, couleur des points = état du dernier contrôle, validation des déplacements / n° gravés signalés par les agents. Nécessite migration-equipements-plans.sql. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
 <!-- RDZ · equipements-config · v1 · 2026-12-01 · création : paramétrage du module « Équipements de sécurité » — équipements et zones par site (table partagée sites), types d'équipements et questionnaires (ordre ↑↓, criticité), fréquences, personnes à prévenir, réglages, étiquettes QR (même moteur que rondes-gestion v6 : HERMA 9642 par défaut, décalage, page de test, planche entamée), import du parc IHEID (rdz_controle_extincteurs V17 : 244 extincteurs + couvertures anti-feu). Tables eq_* (migration-equipements.sql). Les QR contiennent application/equipements-agent.html?e=CODE (équipement) ou ?z=CODE (zone). -->
 <!DOCTYPE html>
@@ -168,6 +169,7 @@ label.f{display:block;font-size:12px;font-weight:700;color:#555;text-transform:u
 @media(max-width:760px){.imp-site{grid-template-columns:1fr}}
 .lab .l-type{font-size:6.5pt;font-weight:700;color:#C8102E;letter-spacing:.04em;text-transform:uppercase}
 .lab.square .l-type{font-size:5.5pt}
+.info-msg{background:#eef4ff;border:1px solid #c3d4f5;color:#1d3a8a;padding:10px 12px;border-radius:var(--radius-ui);margin-bottom:12px}
 /* ── Plans (étape 4) ── */
 .pl-wrap{display:grid;grid-template-columns:320px 1fr;gap:14px;align-items:start}
 @media(max-width:900px){.pl-wrap{grid-template-columns:1fr}}
@@ -247,6 +249,7 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
     <h2>Équipements de sécurité</h2>
     <p class="lead">Créez les équipements de chaque site, réglez les questionnaires et les fréquences de contrôle, puis imprimez les étiquettes QR. Les agents font le contrôle avec l'application « Équipements de sécurité ».</p>
     <div class="groups">
+      <button class="group-btn" onclick="goModifs()"><span class="ic">🔔</span><span><div class="t">Modifications à valider <span class="badge" id="mod-count" style="display:none;background:#e6efff;color:#1d4ed8"></span></div><div class="d">Équipements déplacés, nouveaux emplacements et n° gravés signalés par les agents pendant leurs contrôles.</div></span></button>
       <button class="group-btn" onclick="goSites()"><span class="ic">🧯</span><span><div class="t">Équipements d'un site</div><div class="d">Équipements, zones et étiquettes QR, site par site.</div></span></button>
       <button class="group-btn" onclick="goTypes()"><span class="ic">📋</span><span><div class="t">Types et questionnaires</div><div class="d">Extincteur, porte coupe-feu… : questions posées à l'agent, gravité d'un « Non », fréquence de contrôle.</div></span></button>
       <button class="group-btn" onclick="goContacts()"><span class="ic">🔔</span><span><div class="t">Personnes à prévenir</div><div class="d">Qui l'agent peut alerter en un clic (mail ou WhatsApp) quand il trouve une anomalie.</div></span></button>
@@ -375,6 +378,15 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
   </section>
 
   <!-- Import IHEID -->
+  <!-- Modifications à valider -->
+  <section id="v-modifs" class="hidden">
+    <button class="back" onclick="goHome()">← Toutes les rubriques</button>
+    <h2>Modifications à valider</h2>
+    <p class="lead">Ce que les agents ont constaté pendant leurs contrôles : équipement déplacé (nouvelle position sur le plan), nouvel emplacement, n° gravé relevé. Rien ne change tant que vous n'avez pas cliqué « Accepter ». Ce ne sont pas des anomalies : aucun rapport main courante n'est créé.</p>
+    <div id="mod-msg"></div>
+    <div id="mod-list"></div>
+  </section>
+
   <section id="v-import" class="hidden">
     <button class="back" onclick="goHome()">← Toutes les rubriques</button>
     <h2>Import du parc IHEID</h2>
@@ -416,7 +428,7 @@ let elEdit = null, znEdit = null, tyEdit = null, ctEdit = null;
 /* ───────────── Utilitaires ───────────── */
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function norm(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
-function view(id){ ['v-home','v-sites','v-site','v-types','v-contacts','v-reglages','v-import'].forEach(v => document.getElementById(v).classList.toggle('hidden', v !== id)); window.scrollTo(0,0); }
+function view(id){ ['v-home','v-sites','v-site','v-types','v-contacts','v-reglages','v-import','v-modifs'].forEach(v => document.getElementById(v).classList.toggle('hidden', v !== id)); window.scrollTo(0,0); }
 function msg(boxId, html, kind){ const b = document.getElementById(boxId); if(!b) return; b.innerHTML = html ? `<div class="${kind||'err'}">${html}</div>` : ''; if(html && kind === 'ok-msg') setTimeout(()=>{ if(b.innerHTML.includes(html)) b.innerHTML=''; }, 3500); }
 function newCode(){ let s = ''; const a = new Uint32Array(6); crypto.getRandomValues(a); a.forEach(x => s += CODE_ALPHABET[x % CODE_ALPHABET.length]); return s; }
 function qrUrl(kind, code){ return APP_URL + (kind === 'z' ? '?z=' : '?e=') + code; }
@@ -461,6 +473,7 @@ async function goSites(){
     const { data, error } = await sb.from('eq_elements').select('site_id').eq('actif', true).limit(20000);
     if(error) throw error;
     SITE_COUNTS = {}; (data||[]).forEach(r => SITE_COUNTS[r.site_id] = (SITE_COUNTS[r.site_id]||0) + 1);
+    await refreshModifBadges();
   }catch(e){ document.getElementById('site-list').innerHTML = `<div class="err">Chargement impossible : ${migrationHint(e)}</div>`; return; }
   renderSites();
 }
@@ -468,8 +481,8 @@ function renderSites(){
   const q = norm(document.getElementById('site-q').value.trim());
   const list = q ? SITES.filter(s => norm(s.nom).includes(q)) : SITES;
   document.getElementById('site-list').innerHTML = list.length ? list.map(s => {
-    const n = SITE_COUNTS[s.id] || 0;
-    return `<div class="row" onclick="openSite('${esc(s.id)}')"><span style="font-size:20px">📍</span><div class="main"><div class="nm">${esc(s.nom)}</div><div class="meta">${n ? n + ' équipement' + (n>1?'s':'') : 'Aucun équipement'}</div></div><span>›</span></div>`;
+    const n = SITE_COUNTS[s.id] || 0, nm = modifCount(s.id);
+    return `<div class="row" onclick="openSite('${esc(s.id)}')"><span style="font-size:20px">📍</span><div class="main"><div class="nm">${esc(s.nom)}${nm ? ` <span class="badge blue">🔔 ${nm} à valider</span>` : ''}</div><div class="meta">${n ? n + ' équipement' + (n>1?'s':'') : 'Aucun équipement'}</div></div><span>›</span></div>`;
   }).join('') : '<div class="state-msg">Aucun site.</div>';
 }
 async function openSite(id){
@@ -481,6 +494,8 @@ async function openSite(id){
   document.getElementById('el-q').value = '';
   await loadSite();
   tab('els');
+  const nm = modifCount(site.id);
+  if(nm) document.getElementById('site-msg').innerHTML = `<div class="info-msg">🔔 ${nm} modification(s) signalée(s) par les agents à valider sur ce site. <a href="#" onclick="goModifs();return false">Voir la liste</a> · ou onglet « 🗺 Plans ».</div>`;
 }
 async function loadSite(){
   try{
@@ -494,11 +509,11 @@ async function loadSite(){
   }catch(err){ msg('site-msg', 'Chargement impossible : ' + migrationHint(err)); ELS = []; ZNS = []; }
   fillElFilters(); renderEls(); renderZns();
 }
-function tab(t){
+function tab(t, keep){
   document.querySelectorAll('#v-site .pill').forEach(p => p.classList.toggle('on', p.dataset.tab === t));
   ['els','zns','qr','pln'].forEach(x => document.getElementById('t-'+x).classList.toggle('hidden', x !== t));
   if(t === 'qr') initLabels(false);
-  if(t === 'pln'){ PL_KEY = null; initPlans(); }
+  if(t === 'pln'){ if(!keep) PL_KEY = null; initPlans(); }
 }
 function batiments(){ return [...new Set(ELS.map(e => e.batiment||'').concat(ZNS.map(z => z.batiment||'')).filter(Boolean))].sort(); }
 function niveaux(){ return [...new Set(ELS.map(e => e.niveau||'').concat(ZNS.map(z => z.niveau||'')).filter(Boolean))].sort((a,b) => rangNiveau(a) - rangNiveau(b)); }
@@ -1266,23 +1281,110 @@ async function clearRect(zid){
   if(error){ msg('site-msg', esc(error.message)); return; }
   const z = ZNS.find(x => x.id === zid); if(z) z.plan_rect = null; renderSide(); renderMarks();
 }
-async function acceptProp(cid){
+async function acceptProp(cid){ await decidePlanProp(cid, 'accepte'); }
+async function ignoreProp(cid){ await decidePlanProp(cid, 'ignore'); }
+async function decidePlanProp(cid, statut){
   const x = PROPS.find(v => v.id === cid); if(!x) return;
   const e = ELS.find(v => v.id === x.element_id); if(!e) return;
-  const patch = { updated_at: new Date().toISOString() };
-  if(x.plan_x != null){ patch.plan_x = x.plan_x; patch.plan_y = x.plan_y; }
-  if(x.nouvel_emplacement && confirm(`Remplacer l'emplacement « ${e.emplacement||''} » par « ${x.nouvel_emplacement} » ?`)) patch.emplacement = x.nouvel_emplacement;
-  if(x.numero_releve && confirm(`Remplacer le n° « ${e.numero||'—'} » par le n° gravé relevé « ${x.numero_releve} » ?`)){ patch.numero = x.numero_releve; if(/N° provisoire/.test(e.infos||'')) patch.infos = null; }
-  const a = await sb.from('eq_elements').update(patch).eq('id', e.id);
-  if(a.error){ msg('site-msg', esc(a.error.message)); return; }
-  const b = await sb.from('eq_controles').update({ deplacement_statut:'accepte' }).eq('id', cid);
-  if(b.error){ msg('site-msg', esc(b.error.message)); return; }
-  Object.assign(e, patch); PROPS = PROPS.filter(v => v.id !== cid); PL_SEL = null; renderSide(); renderMarks(); renderEls();
+  try{ await applyModif(x, e, statut); }catch(err){ msg('site-msg', 'Non enregistré : ' + esc(err.message || err)); return; }
+  PROPS = PROPS.filter(v => v.id !== cid); PL_SEL = null; renderSide(); renderMarks(); renderEls();
 }
-async function ignoreProp(cid){
-  const { error } = await sb.from('eq_controles').update({ deplacement_statut:'ignore' }).eq('id', cid);
-  if(error){ msg('site-msg', esc(error.message)); return; }
-  PROPS = PROPS.filter(v => v.id !== cid); PL_SEL = null; renderSide(); renderMarks();
+
+/* ───────────── Modifications à valider (option B, 2026-12-01) ─────────────
+   Un déplacement signalé par un agent n'est PAS une anomalie : pas de rapport main courante.
+   Il reste « à valider » ici (et dans le plan de l'étage) jusqu'à Accepter / Ignorer.
+   Source : eq_controles avec deplacement_statut null et plan_x / nouvel_emplacement / numero_releve. */
+let MODIFS = [], MODIF_ELS = new Map();
+function isModif(x){ return x.plan_x != null || !!x.nouvel_emplacement || !!x.numero_releve; }
+async function loadModifs(){
+  const { data, error } = await sb.from('eq_controles')
+    .select('id,element_id,site_id,site_nom,agent_nom,fait_at,plan_x,plan_y,nouvel_emplacement,numero_releve,deplacement_statut')
+    .is('deplacement_statut', null).order('fait_at', { ascending:false }).limit(3000);
+  if(error) throw error;
+  const seen = new Set();
+  MODIFS = (data || []).filter(x => isModif(x) && !seen.has(x.element_id) && seen.add(x.element_id));
+  return MODIFS;
+}
+function modifCount(siteId){ return MODIFS.filter(x => !siteId || String(x.site_id) === String(siteId)).length; }
+async function refreshModifBadges(){
+  try{ await loadModifs(); }catch(e){ MODIFS = []; }   // table pas encore migrée : pas de badge
+  const n = modifCount();
+  const b = document.getElementById('mod-count'); if(b){ b.textContent = n || ''; b.style.display = n ? '' : 'none'; }
+}
+/* Applique une proposition à l'équipement, puis clôt cette proposition ET les plus anciennes
+   encore en attente pour le même équipement (sinon elles réapparaîtraient). */
+async function applyModif(x, e, statut){
+  if(statut === 'accepte'){
+    const patch = { updated_at: new Date().toISOString() };
+    if(x.plan_x != null){ patch.plan_x = x.plan_x; patch.plan_y = x.plan_y; }
+    if(x.nouvel_emplacement && confirm(`Remplacer l'emplacement « ${e.emplacement||''} » par « ${x.nouvel_emplacement} » ?`)) patch.emplacement = x.nouvel_emplacement;
+    if(x.numero_releve && confirm(`Remplacer le n° « ${e.numero||'—'} » par le n° gravé relevé « ${x.numero_releve} » ?`)){ patch.numero = x.numero_releve; if(/N° provisoire/.test(e.infos||'')) patch.infos = null; }
+    const a = await sb.from('eq_elements').update(patch).eq('id', e.id);
+    if(a.error) throw a.error;
+    Object.assign(e, patch);
+  }
+  const b = await sb.from('eq_controles').update({ deplacement_statut: statut }).eq('id', x.id);
+  if(b.error) throw b.error;
+  const older = await sb.from('eq_controles').select('id,fait_at,plan_x,nouvel_emplacement,numero_releve').eq('element_id', e.id).is('deplacement_statut', null).limit(500);
+  const ids = (older.data || []).filter(o => o.id !== x.id && o.fait_at <= x.fait_at && isModif(o)).map(o => o.id);
+  if(ids.length) await sb.from('eq_controles').update({ deplacement_statut:'ignore' }).in('id', ids);
+  MODIFS = MODIFS.filter(m => m.id !== x.id);
+  refreshModifBadges();
+}
+async function goModifs(){
+  view('v-modifs'); msg('mod-msg', '');
+  const box = document.getElementById('mod-list');
+  box.innerHTML = '<div class="state-msg">Chargement…</div>';
+  try{
+    await loadModifs();
+    if(!TYPES.length) await loadTypes();
+    const ids = [...new Set(MODIFS.map(x => x.element_id))];
+    MODIF_ELS = new Map();
+    for(let i = 0; i < ids.length; i += 150){
+      const { data, error } = await sb.from('eq_elements').select('*').in('id', ids.slice(i, i + 150));
+      if(error) throw error; (data || []).forEach(e => MODIF_ELS.set(e.id, e));
+    }
+    const sids = [...new Set(MODIFS.map(x => String(x.site_id)))];
+    const pl = sids.length ? await sb.from('eq_plans').select('id,site_id,batiment,niveau').in('site_id', sids) : { data:[] };
+    MODIF_PLANS = pl.data || [];
+  }catch(e){ box.innerHTML = `<div class="err">Chargement impossible : ${esc(e.message||e)}<br>La migration « migration-equipements-plans.sql » a-t-elle été lancée ?</div>`; return; }
+  renderModifs();
+}
+let MODIF_PLANS = [];
+function renderModifs(){
+  const box = document.getElementById('mod-list');
+  const list = MODIFS.filter(x => MODIF_ELS.has(x.element_id));
+  if(!list.length){ box.innerHTML = '<div class="state-msg">Aucune modification à valider ✓</div>'; return; }
+  const sites = [...new Set(list.map(x => x.site_nom || 'Site'))].sort();
+  box.innerHTML = sites.map(sn => `<div class="grp-h">📍 ${esc(sn)}</div>` + list.filter(x => (x.site_nom || 'Site') === sn).map(x => {
+    const e = MODIF_ELS.get(x.element_id);
+    const hasPlan = x.plan_x != null && MODIF_PLANS.some(p => String(p.site_id) === String(e.site_id) && (p.batiment||'') === (e.batiment||'') && (p.niveau||'') === (e.niveau||''));
+    const lines = [];
+    if(x.plan_x != null) lines.push(e.plan_x == null ? '🗺 Position sur le plan indiquée (équipement pas encore placé)' : '🗺 Nouvelle position sur le plan');
+    if(x.nouvel_emplacement) lines.push(`📍 Emplacement : « ${esc(e.emplacement||'—')} » → <b>« ${esc(x.nouvel_emplacement)} »</b>`);
+    if(x.numero_releve) lines.push(`🔢 N° : « ${esc(e.numero||'—')} » → <b>« ${esc(x.numero_releve)} »</b> (gravé, relevé sur place)`);
+    return `<div class="row"><span class="ic">${typeIcon(e)}</span>
+      <div class="main"><div class="nm">${esc(typeLabel(e))} — ${esc(e.emplacement || '')} <span class="code">${esc(e.code)}</span></div>
+        <div class="meta">${esc(lieu(e))} · signalé par ${esc(x.agent_nom || '—')} le ${new Date(x.fait_at).toLocaleDateString('fr-CH')} à ${new Date(x.fait_at).toLocaleTimeString('fr-CH', { hour:'2-digit', minute:'2-digit' })}<br>${lines.join('<br>')}</div></div>
+      <div class="acts">${hasPlan ? `<button class="btn sm" onclick="showModifOnPlan('${x.id}')">🗺 Voir sur le plan</button>` : ''}
+        <button class="btn sm red" onclick="decideModif('${x.id}','accepte')">Accepter</button><button class="btn sm" onclick="decideModif('${x.id}','ignore')">Ignorer</button></div></div>`;
+  }).join('')).join('');
+}
+async function decideModif(cid, statut){
+  const x = MODIFS.find(v => v.id === cid); if(!x) return;
+  const e = MODIF_ELS.get(x.element_id); if(!e) return;
+  try{ await applyModif(x, e, statut); }catch(err){ msg('mod-msg', 'Non enregistré : ' + esc(err.message || err)); return; }
+  msg('mod-msg', statut === 'accepte' ? 'Modification acceptée.' : 'Modification ignorée.', 'ok-msg');
+  renderModifs();
+}
+async function showModifOnPlan(cid){
+  const x = MODIFS.find(v => v.id === cid); if(!x) return;
+  const e = MODIF_ELS.get(x.element_id);
+  try{ await loadSitesList(); }catch(err){}
+  if(!SITES.some(s => s.id === String(x.site_id))){ alert('Site introuvable dans la liste des sites actifs.'); return; }
+  await openSite(String(x.site_id));
+  PL_KEY = pkey(e); PL_SEL = 'p:' + cid; PL_ZOOM = 1;
+  tab('pln', true);
 }
 
 /* ───────────── Import du parc IHEID ───────────── */
@@ -1356,6 +1458,7 @@ async function doImport(key){
   await goImport();
   msg('im-msg', `Import terminé pour « ${esc(target.nom)} ». Pensez à imprimer les étiquettes depuis « Équipements d'un site ».`, 'ok-msg');
 }
+refreshModifBadges();
 </script>
 </body>
 </html>
