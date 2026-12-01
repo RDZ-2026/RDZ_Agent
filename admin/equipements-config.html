@@ -1,3 +1,4 @@
+<!-- RDZ · equipements-config · v6 · 2026-12-01 · onglet « ⏱ Fréquences » par site (fréquence de chaque type pour ce site, table eq_frequences_site ; priorité équipement > site > type) ; libellés des réponses Conforme / Non conforme / Non applicable / Non contrôlé / Contrôle impossible ; contrôles « incomplets » en orange sur le plan ; reprise d'historique aux nouveaux libellés. Nécessite migration-equipements-v2.sql. -->
 <!-- RDZ · equipements-config · v5 · 2026-12-01 · « 📜 Reprendre l'historique des contrôles » dans Import du parc IHEID : lit la sauvegarde JSON de l'ancienne application (rapports clôturés → eq_controles, id stables iheid_…, sans doublon ; appareils ajoutés à la main créés ; anomalies clôturées si un contrôle conforme a suivi ; photos reprises). -->
 <!-- RDZ · equipements-config · v4 · 2026-12-01 · « Nouveaux équipements signalés » par les agents (eq_signalements) dans « 🔔 Modifications à valider » : photos, fiche pré-remplie « Créer l'équipement » (code QR + position sur le plan reprise) puis impression de l'étiquette, ou « Ignorer » ; compteurs incluant ces signalements ; points orange « ＋ » dans l'éditeur de plan. Nécessite migration-equipements-signalements.sql (sans elle, la page fonctionne comme la v3). Type « Déclencheur manuel » ajouté par la migration. -->
 <!-- RDZ · equipements-config · v3 · 2026-12-01 · rubrique « 🔔 Modifications à valider » (déplacements, nouveaux emplacements, n° gravés signalés par les agents, tous sites) avec compteur sur l'accueil et sur chaque site ; Accepter / Ignorer clôt aussi les signalements plus anciens du même équipement. Option B validée par Laurent : un déplacement n'est pas une anomalie (pas de main courante). -->
@@ -284,6 +285,7 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
       <button class="pill" data-tab="zns" onclick="tab('zns')">🗂 Zones</button>
       <button class="pill" data-tab="qr" onclick="tab('qr')">🖨 Étiquettes QR</button>
       <button class="pill" data-tab="pln" onclick="tab('pln')">🗺 Plans</button>
+      <button class="pill" data-tab="frq" onclick="tab('frq')">⏱ Fréquences</button>
     </div>
     <div id="site-msg"></div>
 
@@ -312,6 +314,12 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
     <!-- Étiquettes -->
     <!-- Plans -->
     <div id="t-pln" class="hidden"><div id="pl-body"></div></div>
+
+    <!-- Fréquences propres au site -->
+    <div id="t-frq" class="hidden">
+      <p class="hint" style="margin:0 0 12px">Fréquence de contrôle de chaque type d'équipement <b>pour ce site</b>. Laissez vide pour garder la fréquence par défaut du type (« Types et questionnaires »). Une fréquence définie sur un équipement précis reste prioritaire.</p>
+      <div id="fq-body"></div>
+    </div>
 
     <div id="t-qr" class="hidden">
       <div class="cols">
@@ -432,13 +440,13 @@ const FORMATS = [
   { k:'l7165', label:'8 étiquettes 99,1 × 67,7 mm (2 × 4) — type Avery L7165', cols:2, rows:4, w:99.1, h:67.7, mt:13.1, ml:4.65, gx:2.5, gy:0 }
 ];
 const CRIT = { crit:'Critique (< 24 h)', maj:'Majeure (< 7 jours)', min:'Mineure (< 30 jours)' };
-const REPONSES = { oui_non:'Oui / Non', mois:'Date de révision (mois)', date:'Date', nombre:'Nombre', texte:'Texte court' };
+const REPONSES = { oui_non:'Point de contrôle (Conforme / Non conforme / …)', mois:'Date de révision (mois)', date:'Date', nombre:'Nombre', texte:'Texte court' };
 
 /* Parc de référence IHEID — repris tel quel de rdz_controle_extincteurs V17 (30.11.2026).
    Format d'une ligne : [numéro, bâtiment, niveau, emplacement, type, année, couvertures anti-feu, hors ronde] */
 const IHEID = {"sites":[{"id":"REGM","lib":"Résidence Grand Morillon (Morillon · Budé)"},{"id":"MDE","lib":"Maison des Étudiants · Avenue de France 20-22, 1202 Genève"},{"id":"MDP","lib":"Maison de la Paix"},{"id":"MOYNIER","lib":"Site Moynier"},{"id":"ROTHSCHILD","lib":"Site Rothschild"},{"id":"BARTON","lib":"Villa Barton · Pavillon AJF et restaurant"}],"parc":{"BARTON":[["BARTON-A-001","AJF","REZ","Entrée AJF — pied de l’escalier, à côté des WC (coffret)","","",0],["BARTON-A-002","AJF","REZ","Salle AJF — derrière l’écran géant (coffret)","","",0],["BARTON-A-003","AJF","REZ","Cuisine du restaurant","CO₂","",["Cuisine restaurant (nombre à confirmer)"]],["BARTON-A-004","AJF","REZ","Local équipement du salon","CO2/5","2023",0],["BARTON-A-005","AJF","SOUS-SOL","Local ventilation","CO2/5","2023",0],["BARTON-A-006","AJF","SOUS-SOL","Local SONO","CO2/5","2023",0]],"REGM":[["REGM-M-001","MORILLON","8 EME","Sortie balade","","",0],["REGM-M-002","MORILLON","8 EME","Grande salle polyvalente","","",0],["REGM-M-003","MORILLON","7 EME","10703","","",0],["REGM-M-004","MORILLON","7 EME","10735","","",0],["REGM-M-005","MORILLON","6 EME","Sortie potager","","",0],["REGM-M-006","MORILLON","6 EME","CC 10.61","","",["CC 10.61","CC 10.62 (à confirmer)"]],["REGM-M-007","MORILLON","6 EME","10605","","",0],["REGM-M-008","MORILLON","5 EME","10509","","",0],["REGM-M-009","MORILLON","5 EME","CC 10.51","","",["CC 10.51"]],["REGM-M-010","MORILLON","5 EME","CC10.52","","",["CC 10.52"]],["REGM-M-011","MORILLON","5 EME","Bas salle de jeux","","",0],["REGM-M-012","MORILLON","5 EME","10523","","",0],["REGM-M-013","MORILLON","4 EME","10430","","",0],["REGM-M-014","MORILLON","4 EME","CC 10.41","","",["CC 10.41","CC 10.42 (à confirmer)"]],["REGM-M-015","MORILLON","4 EME","10408","","",0],["REGM-M-016","MORILLON","3 EME","10308","","",0],["REGM-M-017","MORILLON","3 EME","CC 10.31","","",["CC 10.31"]],["REGM-M-018","MORILLON","3 EME","CC 10.32","","",["CC 10.32"]],["REGM-M-019","MORILLON","3 EME","10336","","",0],["REGM-M-020","MORILLON","2 EME","CC 10.21","","",["CC 10.21","CC 10.22 (à confirmer)"]],["REGM-M-021","MORILLON","2 EME","10240","","",0],["REGM-M-022","MORILLON","2 EME","10208","","",0],["REGM-M-023","MORILLON","1 ER","10108","","",0],["REGM-M-024","MORILLON","1 ER","10140","","",0],["REGM-M-025","MORILLON","1 ER","CC 10.11","","",["CC 10.11"]],["REGM-M-026","MORILLON","1 ER","CC 10.12","","",["CC 10.12"]],["REGM-M-027","MORILLON","0 REZ","CC 10.01","","",["CC 10.01"]],["REGM-M-028","MORILLON","0 REZ","CC 10.02","","",["CC 10.02"]],["REGM-M-029","MORILLON","0 REZ","10039","","",0],["REGM-M-030","MORILLON","0 REZ","10037","","",0],["REGM-M-031","MORILLON","0 REZ","10005","","",0],["REGM-M-032","MORILLON","SOUS-SOL","Entrée Local Ventilation 1.10 bloc A","","",0],["REGM-M-033","MORILLON","SOUS-SOL","Entrée Local Ventilation 1.10 bloc D","","",0],["REGM-M-034","MORILLON","SOUS-SOL","Garage bloc A côté vélo","","",0],["REGM-M-035","MORILLON","SOUS-SOL","Garage bloc A vers place 02","","",0],["REGM-M-036","MORILLON","SOUS-SOL","Garage bloc A vers place 58","","",0],["REGM-M-037","MORILLON","SOUS-SOL","Garage bloc D vers place 20","","",0],["REGM-M-038","MORILLON","SOUS-SOL","Garage bloc D vers place M31","","",0],["REGM-B-001","BUDÉ","9 EME","8903","","",0],["REGM-B-002","BUDÉ","8 EME","8813","","",0],["REGM-B-003","BUDÉ","7 EME","8727","","",0],["REGM-B-004","BUDÉ","7 EME","8709","","",0],["REGM-B-005","BUDÉ","6 EME","8609","","",0],["REGM-B-006","BUDÉ","6 EME","CC 8.61","","",["CC 8.61","CC 8.62 (à confirmer)"]],["REGM-B-007","BUDÉ","6 EME","8634","","",0],["REGM-B-008","BUDÉ","5 EME","8534","","",0],["REGM-B-009","BUDÉ","5 EME","Couloir entre CC 8.51 et CC 8.52","","",["CC 8.51","CC 8.52"]],["REGM-B-010","BUDÉ","5 EME","Couloir face à la chambre 8510","","",0],["REGM-B-011","BUDÉ","4 EME","8409","","",0],["REGM-B-012","BUDÉ","4 EME","CC 8.42","","",["CC 8.41 (à confirmer)","CC 8.42"]],["REGM-B-013","BUDÉ","4 EME","8432","","",0],["REGM-B-014","BUDÉ","3 EME","8330","","",0],["REGM-B-015","BUDÉ","3 EME","CC 8.31","","",["CC 8.31"]],["REGM-B-016","BUDÉ","3 EME","CC 8.32","","",["CC 8.32"]],["REGM-B-017","BUDÉ","3 EME","8309","","",0],["REGM-B-018","BUDÉ","2 EME","Théâtre","","",0],["REGM-B-019","BUDÉ","2 EME","8209","","",0],["REGM-B-020","BUDÉ","2 EME","CC 8.22","","",["CC 8.21 (à confirmer)","CC 8.22"]],["REGM-B-021","BUDÉ","2 EME","8226","","",0],["REGM-B-022","BUDÉ","1 ER","8116","","",0],["REGM-B-023","BUDÉ","1 ER","Entrée Bibliothèque","","",0],["REGM-B-024","BUDÉ","1 ER","8104","","",0],["REGM-B-025","BUDÉ","1 ER","CC 8.11 (côté 8104)","","",["CC 8.11 côté 8104"]],["REGM-B-026","BUDÉ","1 ER","CC 8.11 (côté 8105)","","",["CC 8.11 côté 8105"]],["REGM-B-027","BUDÉ","0 REZ","8005","","",0],["REGM-B-028","BUDÉ","0 REZ","8030","","",0],["REGM-B-029","BUDÉ","0 REZ","Hall Entrée 8A","","",0],["REGM-B-030","BUDÉ","0 REZ","Hall Entrée 8B","","",0],["REGM-B-031","BUDÉ","SOUS-SOL","Escaliers bloc E","","",0],["REGM-B-032","BUDÉ","SOUS-SOL","Escaliers bloc G","","",0],["REGM-B-033","BUDÉ","3 EME","LP 2.362 Restaurant","Eau + additif","2021",0]],"MDE":[["250759","COMMUN","0 REZ","LOCAL SERVEUR","MP 6 BIO","2024",0],["250770","COMMUN","0 REZ","RECEPTION","MP 6 BIO","2024",0],["251906","COMMUN","0 REZ","LOCAL POUBELLE","MP 6 BIO","2024",0],["250769","COMMUN","0 REZ","LOCAL VELO","MP 6 BIO","2024",0],["212500","N°22","9 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212815","N°22","8 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212494","N°22","7 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212504","N°22","6 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212511","N°22","5 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212501","N°22","4 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212505","N°22","3 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212496","N°22","2 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212506","N°22","1 ER","À préciser (1re ronde)","MP 6 BIO","2012",0],["212495","N°22","0 REZ","À préciser (1re ronde)","MP 6 BIO","2012",0],["212455","N°22","0 REZ","LOCAL ELEC.","CO2/5","2012",0],["212554","N°22","0 REZ","LOCAL ELEC.","CO2/5","2012",0],["212510","N°20","9 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212498","N°20","8 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212817","N°20","7 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212503","N°20","6 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212499","N°20","5 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212513","N°20","4 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212497","N°20","3 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212508","N°20","2 EME","À préciser (1re ronde)","MP 6 BIO","2012",0],["212502","N°20","1 ER","À préciser (1re ronde)","MP 6 BIO","2012",0],["212508","N°20","0 REZ","À préciser — N° EN DOUBLON À VÉRIFIER","MP 6 BIO","2012",0],["212509","N°20","0 REZ","À préciser (1re ronde)","MP 6 BIO","2012",0],["212553","N°20","0 REZ","LOCAL ELEC.","CO2/5","2012",0],["212555","N°20","0 REZ","VENTILATION","CO2/5","2012",0],["212322","N°20","0 REZ","CHAUFFERIE","CO2/5","2012",0],["212512","COMMUN","0 REZ","SALLE D’ETUDES","MP 6 BIO","2012",0],["212507","COMMUN","0 REZ","SALLE D’ETUDES","MP 6 BIO","2012",0],["254392","","1 ER","101","PP2","2025",1,1],["254393","","1 ER","102","PP2","2025",1,1],["254394","","1 ER","103","PP2","2025",1,1],["254395","","1 ER","104","PP2","2025",1,1],["254396","","1 ER","105","PP2","2025",1,1],["254397","","1 ER","106","PP2","2025",1,1],["254398","","1 ER","107","PP2","2025",1,1],["254399","","1 ER","108","PP2","2025",1,1],["254400","","1 ER","109","PP2","2025",1,1],["254401","","1 ER","110","PP2","2025",1,1],["254402","","1 ER","111","PP2","2025",1,1],["254403","","1 ER","112","PP2","2025",1,1],["254404","","1 ER","113","PP2","2025",1,1],["254405","","1 ER","114","PP2","2025",1,1],["254406","","1 ER","115","PP2","2025",1,1],["254407","","2 EME","201","PP2","2025",1,1],["254408","","2 EME","202","PP2","2025",1,1],["254409","","2 EME","203","PP2","2025",1,1],["254410","","2 EME","204","PP2","2025",1,1],["254411","","2 EME","205","PP2","2025",1,1],["254412","","2 EME","206","PP2","2025",1,1],["254413","","2 EME","207","PP2","2025",1,1],["254414","","2 EME","208","PP2","2025",1,1],["254415","","2 EME","209","PP2","2025",1,1],["254416","","2 EME","210","PP2","2025",1,1],["254417","","2 EME","211","PP2","2025",1,1],["254418","","2 EME","212","PP2","2025",1,1],["254419","","2 EME","213","PP2","2025",1,1],["254420","","2 EME","214","PP2","2025",1,1],["254421","","2 EME","215","PP2","2025",1,1],["254422","","3 EME","301","PP2","2025",1,1],["254423","","3 EME","302","PP2","2025",1,1],["254424","","3 EME","303","PP2","2025",1,1],["254425","","3 EME","304","PP2","2025",1,1],["254426","","3 EME","305","PP2","2025",1,1],["254427","","3 EME","306","PP2","2025",1,1],["254428","","3 EME","307","PP2","2025",1,1],["254429","","3 EME","308","PP2","2025",1,1],["254430","","3 EME","309","PP2","2025",1,1],["254431","","3 EME","310","PP2","2025",1,1],["254432","","3 EME","311","PP2","2025",1,1],["254433","","3 EME","312","PP2","2025",1,1],["254434","","3 EME","313","PP2","2025",1,1],["254435","","3 EME","314","PP2","2025",1,1],["254436","","3 EME","315","PP2","2025",1,1],["254437","","4 EME","401","PP2","2025",1,1],["254438","","4 EME","402","PP2","2025",1,1],["254439","","4 EME","403","PP2","2025",1,1],["254440","","4 EME","404","PP2","2025",1,1],["254441","","4 EME","405","PP2","2025",1,1],["254442","","4 EME","406","PP2","2025",1,1],["254443","","4 EME","407","PP2","2025",1,1],["254444","","4 EME","408","PP2","2025",1,1],["254445","","4 EME","409","PP2","2025",1,1],["254446","","4 EME","410","PP2","2025",1,1],["254447","","4 EME","411","PP2","2025",1,1],["254448","","4 EME","412","PP2","2025",1,1],["254449","","4 EME","413","PP2","2025",1,1],["254450","","4 EME","414","PP2","2025",1,1],["254451","","4 EME","415","PP2","2025",1,1],["254452","","5 EME","501","PP2","2025",1,1],["254453","","5 EME","502","PP2","2025",1,1],["254454","","5 EME","503","PP2","2025",1,1],["254455","","5 EME","504","PP2","2025",1,1],["254456","","5 EME","505","PP2","2025",1,1],["254457","","5 EME","506","PP2","2025",1,1],["254458","","5 EME","507","PP2","2025",1,1],["254459","","5 EME","508","PP2","2025",1,1],["254460","","5 EME","509","PP2","2025",1,1],["254461","","5 EME","510","PP2","2025",1,1],["254462","","5 EME","511","PP2","2025",1,1],["254463","","5 EME","512","PP2","2025",1,1],["254464","","5 EME","513","PP2","2025",1,1],["254465","","5 EME","514","PP2","2025",1,1],["254466","","5 EME","515","PP2","2025",1,1],["254467","","6 EME","601","PP2","2025",1,1],["254468","","6 EME","602","PP2","2025",1,1],["254469","","6 EME","603","PP2","2025",1,1],["254470","","6 EME","604","PP2","2025",1,1],["254471","","6 EME","605","PP2","2025",1,1],["254472","","6 EME","606","PP2","2025",1,1],["254473","","6 EME","607","PP2","2025",1,1],["254474","","6 EME","608","PP2","2025",1,1],["254475","","6 EME","609","PP2","2025",1,1],["254476","","6 EME","610","PP2","2025",1,1],["254477","","6 EME","611","PP2","2025",1,1],["254478","","6 EME","612","PP2","2025",1,1],["254479","","6 EME","613","PP2","2025",1,1],["254480","","6 EME","614","PP2","2025",1,1],["254481","","6 EME","615","PP2","2025",1,1],["254482","","7 EME","701","PP2","2025",1,1],["254483","","7 EME","702","PP2","2025",1,1],["254484","","7 EME","703","PP2","2025",1,1],["254485","","7 EME","704","PP2","2025",1,1],["254486","","7 EME","705","PP2","2025",1,1],["254487","","7 EME","706","PP2","2025",1,1],["254488","","7 EME","707","PP2","2025",1,1],["254489","","7 EME","708","PP2","2025",1,1],["254490","","7 EME","709","PP2","2025",1,1],["254491","","7 EME","710","PP2","2025",1,1],["254492","","7 EME","711","PP2","2025",1,1],["254493","","7 EME","712","PP2","2025",1,1],["254494","","7 EME","713","PP2","2025",1,1],["254495","","7 EME","714","PP2","2025",1,1],["254496","","7 EME","715","PP2","2025",1,1],["254497","","8 EME","801","PP2","2025",1,1],["254498","","8 EME","802","PP2","2025",1,1],["254499","","8 EME","803","PP2","2025",1,1],["254500","","8 EME","804","PP2","2025",1,1],["254501","","8 EME","805","PP2","2025",1,1],["254502","","8 EME","806","PP2","2025",1,1],["254503","","8 EME","807","PP2","2025",1,1],["254504","","8 EME","808","PP2","2025",1,1],["254505","","8 EME","809","PP2","2025",1,1],["254506","","8 EME","810","PP2","2025",1,1],["254507","","8 EME","811","PP2","2025",1,1],["254508","","8 EME","812","PP2","2025",1,1],["254509","","8 EME","813","PP2","2025",1,1],["254510","","8 EME","814","PP2","2025",1,1],["254511","","8 EME","815","PP2","2025",1,1],["254512","","9 EME","901","PP2","2025",1,1],["254513","","9 EME","902","PP2","2025",1,1],["254514","","9 EME","903","PP2","2025",1,1],["254515","","9 EME","904","PP2","2025",1,1],["254516","","9 EME","905","PP2","2025",1,1],["254517","","9 EME","906","PP2","2025",1,1],["254518","","9 EME","907","PP2","2025",1,1],["254519","","9 EME","908","PP2","2025",1,1],["254520","","9 EME","909","PP2","2025",1,1],["254521","","9 EME","910","PP2","2025",1,1],["254522","","9 EME","911","PP2","2025",1,1],["254523","","9 EME","912","PP2","2025",1,1],["254524","","9 EME","913","PP2","2025",1,1],["254525","","9 EME","914","PP2","2025",1,1],["254526","","9 EME","915","PP2","2025",1,1]]}};
 
-let SITES = [], site = null, ELS = [], ZNS = [], TYPES = [], QUESTIONS = [], CONTACTS = [], REGL = {};
+let SITE_FREQ = [], SITES = [], site = null, ELS = [], ZNS = [], TYPES = [], QUESTIONS = [], CONTACTS = [], REGL = {};
 let elEdit = null, znEdit = null, tyEdit = null, ctEdit = null;
 
 /* ───────────── Utilitaires ───────────── */
@@ -457,6 +465,9 @@ function rangNiveau(n){
   return m ? parseInt(m[1],10) : 999;
 }
 function typeOf(id){ return TYPES.find(t => t.id === id); }
+/* Fréquence : équipement > type pour ce site (onglet ⏱ Fréquences) > type par défaut. */
+function siteFreq(typeId){ const f = (SITE_FREQ || []).find(x => x.type_id === typeId); return f ? f.frequence_jours : null; }
+function freqEl(e){ const t = typeOf(e.type_id); return e.frequence_jours || siteFreq(e.type_id) || (t && t.frequence_jours) || 30; }
 function typeLabel(el){ const t = typeOf(el.type_id); return t ? t.nom : 'Type ?'; }
 function typeIcon(el){ const t = typeOf(el.type_id); return t ? (t.icone || '🧯') : '❔'; }
 function lieu(el){ return [el.batiment, el.niveau].filter(Boolean).join(' · '); }
@@ -522,12 +533,15 @@ async function loadSite(){
     ]);
     if(e.error) throw e.error; if(z.error) throw z.error;
     ELS = e.data || []; ZNS = z.data || [];
+    const f = await sb.from('eq_frequences_site').select('*').eq('site_id', site.id);   // absente avant migration-equipements-v2.sql
+    SITE_FREQ = f.error ? null : (f.data || []);
   }catch(err){ msg('site-msg', 'Chargement impossible : ' + migrationHint(err)); ELS = []; ZNS = []; }
   fillElFilters(); renderEls(); renderZns();
 }
 function tab(t, keep){
   document.querySelectorAll('#v-site .pill').forEach(p => p.classList.toggle('on', p.dataset.tab === t));
-  ['els','zns','qr','pln'].forEach(x => document.getElementById('t-'+x).classList.toggle('hidden', x !== t));
+  ['els','zns','qr','pln','frq'].forEach(x => document.getElementById('t-'+x).classList.toggle('hidden', x !== t));
+  if(t === 'frq') renderFreq();
   if(t === 'qr') initLabels(false);
   if(t === 'pln'){ if(!keep) PL_KEY = null; initPlans(); }
 }
@@ -565,12 +579,12 @@ function renderEls(){
     if(g !== grp){ html += `<div class="grp-h">${esc(g)}</div>`; grp = g; }
     const z = e.zone_id ? ZNS.find(x => x.id === e.zone_id) : null;
     const t = typeOf(e.type_id);
-    const freq = e.frequence_jours || (t && t.frequence_jours);
+    const freq = freqEl(e);
     html += `<div class="row ${e.actif ? '' : 'off'}">
       <span class="ic">${typeIcon(e)}</span>
       <div class="main"><div class="nm">${esc(typeLabel(e))} — ${esc(e.emplacement || 'Emplacement à préciser')} <span class="code">${esc(e.code)}</span>
         ${e.hors_ronde ? '<span class="badge warn">Hors ronde</span>' : ''}${e.actif ? '' : '<span class="badge">Désactivé</span>'}${z ? `<span class="badge blue">🗂 ${esc(z.nom)}</span>` : ''}</div>
-        <div class="meta">${[e.numero ? 'N° ' + esc(e.numero) : '', e.modele ? esc(e.modele) : '', e.annee ? esc(e.annee) : '', freq ? 'Tous les ' + freq + ' j' + (e.frequence_jours ? ' (spécifique)' : '') : '', e.revision_date ? 'Révision ' + fmonth(e.revision_date) : ''].filter(Boolean).join(' · ')}${e.infos ? '<br>📌 ' + esc(e.infos) : ''}</div></div>
+        <div class="meta">${[e.numero ? 'N° ' + esc(e.numero) : '', e.modele ? esc(e.modele) : '', e.annee ? esc(e.annee) : '', freq ? 'Tous les ' + freq + ' j' + (e.frequence_jours ? ' (propre à cet équipement)' : siteFreq(e.type_id) ? ' (fréquence du site)' : '') : '', e.revision_date ? 'Révision ' + fmonth(e.revision_date) : ''].filter(Boolean).join(' · ')}${e.infos ? '<br>📌 ' + esc(e.infos) : ''}</div></div>
       <div class="acts">
         <button class="btn sm" onclick="editEl('${e.id}')">Modifier</button>
         <button class="btn sm" onclick="printOne('els','${e.id}')">🖨 Étiquette</button>
@@ -661,6 +675,31 @@ async function deleteEl(id){
   const { error } = await sb.from('eq_elements').delete().eq('id', id);
   if(error){ msg('site-msg', esc(error.message)); return; }
   ELS = ELS.filter(x => x.id !== id); fillElFilters(); renderEls();
+}
+
+
+/* ───────────── ⏱ Fréquences par site et par type (eq_frequences_site) ───────────── */
+function renderFreq(){
+  const box = document.getElementById('fq-body');
+  if(SITE_FREQ === null){ box.innerHTML = '<div class="err">La migration « migration-equipements-v2.sql » n\'a pas encore été lancée.</div>'; return; }
+  const types = TYPES.filter(t => t.actif || siteFreq(t.id));
+  box.innerHTML = types.map(t => {
+    const n = ELS.filter(e => e.actif && e.type_id === t.id).length, f = siteFreq(t.id);
+    return `<div class="row"><span class="ic">${esc(t.icone || '🧯')}</span>
+      <div class="main"><div class="nm">${esc(t.nom)}</div><div class="meta">${n} équipement(s) sur ce site · par défaut : tous les ${t.frequence_jours} jours</div></div>
+      <div class="acts" style="align-items:center"><span class="hint" style="margin:0">Tous les</span><input type="number" min="1" max="3650" id="fq-${t.id}" value="${f || ''}" placeholder="${t.frequence_jours}" style="width:90px"><span class="hint" style="margin:0">jours</span>
+        <button class="btn sm red" onclick="saveFreq('${t.id}')">Enregistrer</button>${f ? `<button class="btn sm" onclick="document.getElementById('fq-${t.id}').value='';saveFreq('${t.id}')">Par défaut</button>` : ''}</div></div>`;
+  }).join('') || '<div class="state-msg">Aucun type d\'équipement.</div>';
+}
+async function saveFreq(typeId){
+  const v = parseInt(document.getElementById('fq-' + typeId).value, 10);
+  let r;
+  if(v > 0) r = await sb.from('eq_frequences_site').upsert({ site_id: site.id, type_id: typeId, frequence_jours: v, updated_at: new Date().toISOString() }, { onConflict:'site_id,type_id' });
+  else r = await sb.from('eq_frequences_site').delete().eq('site_id', site.id).eq('type_id', typeId);
+  if(r.error){ msg('site-msg', 'Enregistrement impossible : ' + esc(r.error.message)); return; }
+  const f = await sb.from('eq_frequences_site').select('*').eq('site_id', site.id);
+  SITE_FREQ = f.error ? [] : (f.data || []);
+  renderFreq(); renderEls(); msg('site-msg', v > 0 ? 'Fréquence du site enregistrée.' : 'Fréquence par défaut rétablie pour ce site.', 'ok-msg');
 }
 
 /* ───────────── Zones ───────────── */
@@ -932,11 +971,11 @@ function renderTypeForm(){
       <div class="arrows"><button onclick="moveQ(${i},-1)" ${i===0?'disabled':''}>▲</button><button onclick="moveQ(${i},1)" ${i===t.qs.length-1?'disabled':''}>▼</button></div>
       <div><input type="text" value="${esc(q.libelle)}" placeholder="Question" oninput="tyEdit.qs[${i}].libelle=this.value"><input type="text" class="aide" value="${esc(q.aide||'')}" placeholder="Aide affichée à l'agent (facultatif)" oninput="tyEdit.qs[${i}].aide=this.value"></div>
       <select onchange="tyEdit.qs[${i}].reponse=this.value;renderTypeForm()">${Object.entries(REPONSES).map(([k,v]) => `<option value="${k}" ${q.reponse === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      ${q.reponse === 'oui_non' ? `<select onchange="tyEdit.qs[${i}].criticite=this.value" title="Gravité si « Non »">${Object.entries(CRIT).map(([k,v]) => `<option value="${k}" ${q.criticite === k ? 'selected' : ''}>Non = ${v.split(' ')[0]}</option>`).join('')}</select>` : '<span class="hint" style="margin:6px 0 0">—</span>'}
+      ${q.reponse === 'oui_non' ? `<select onchange="tyEdit.qs[${i}].criticite=this.value" title="Gravité si « Non conforme »">${Object.entries(CRIT).map(([k,v]) => `<option value="${k}" ${q.criticite === k ? 'selected' : ''}>Non conforme = ${v.split(' ')[0]}</option>`).join('')}</select>` : '<span class="hint" style="margin:6px 0 0">—</span>'}
       <div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn sm" onclick="tyEdit.qs[${i}].actif=(tyEdit.qs[${i}].actif===false);renderTypeForm()">${q.actif === false ? 'Activer' : 'Désactiver'}</button><button class="btn sm danger" onclick="delQ(${i})">✕</button></div>
     </div>`).join('') || '<div class="state-msg">Aucune question.</div>'}</div>
     <button class="btn sm" onclick="addQ()">＋ Ajouter une question</button>
-    <p class="hint">Pour une question « Oui / Non », « Oui » = conforme. Rédigez-la donc de façon positive (« Pression dans le vert », pas « Pression hors du vert »). Un « Non » crée une anomalie de la gravité choisie. Supprimer une question ne touche pas aux contrôles déjà enregistrés.</p>
+    <p class="hint">Pour un point de contrôle, l'agent répond Conforme, Non conforme, Non applicable, Non contrôlé ou Contrôle impossible (aucune réponse présélectionnée ; justification obligatoire pour les trois dernières). Rédigez le point de façon positive (« Pression dans le vert », pas « Pression hors du vert »). « Non conforme » crée une anomalie de la gravité choisie ; « Non contrôlé » ou « Impossible » rend le contrôle incomplet (jamais compté comme conforme). Supprimer une question ne touche pas aux contrôles déjà enregistrés.</p>
     <div class="toolbar" style="margin-top:14px"><button class="btn red" onclick="saveType()">Enregistrer</button><button class="btn" onclick="cancelType()">Annuler</button></div>
   </div>`;
 }
@@ -1096,8 +1135,9 @@ async function initPlans(){
 function stOf(e){
   const d = DERN.find(x => x.element_id === e.id);
   if(!d) return 'never';
-  if(d.resultat !== 'conforme' && d.anomalie_statut !== 'cloturee') return 'late';
-  const t = typeOf(e.type_id), freq = e.frequence_jours || (t && t.frequence_jours) || 30;
+  if((d.resultat === 'anomalie' || d.resultat === 'introuvable') && d.anomalie_statut !== 'cloturee') return 'late';
+  if(d.resultat === 'incomplet') return 'soon';
+  const freq = freqEl(e);
   const due = new Date(d.fait_at).getTime() + freq * 86400000, now = Date.now();
   if(due < now) return 'late';
   if(due - now <= REGL_J * 86400000) return 'soon';
@@ -1508,17 +1548,17 @@ function oldRefMaps(){
   return { byExt, bySiteNum };
 }
 function oldWhen(r){ const h = /^\d{1,2}:\d{2}$/.test(r.heure || '') ? r.heure.padStart(5,'0') : '12:00'; const d = new Date(`${r.date}T${h}:00`); return isNaN(d) ? new Date(r.createdAt || Date.now()) : d; }
-function oldVal(v){ return v === 'ok' ? 'oui' : v === 'nok' ? 'non' : v === 'na' ? 'na' : null; }
+function oldVal(v){ return v === 'ok' ? 'conforme' : v === 'nok' ? 'non_conforme' : v === 'na' ? 'na' : null; }
 function oldReponses(pts, labels, qs){
   return Object.entries(labels).map(([k, lib]) => {
     const q = qs.find(x => norm(x.libelle) === norm(lib)); const v = oldVal((pts || {})[k]);
-    return { q_id: q ? q.id : null, libelle: lib, reponse_type:'oui_non', valeur: v, conforme: v === 'oui' ? true : v === 'non' ? false : null, criticite: q ? q.criticite : 'maj' };
+    return { q_id: q ? q.id : null, libelle: lib, reponse_type:'oui_non', valeur: v, conforme: v === 'conforme' ? true : v === 'non_conforme' ? false : null, criticite: q ? q.criticite : 'maj' };
   });
 }
 function oldResult(rep, anom){
   const nos = rep.filter(x => x.conforme === false);
   const pres = rep.find(x => norm(x.libelle) === 'presence');
-  if(pres && pres.valeur === 'non' && rep.filter(x => x !== pres).every(x => x.valeur === 'na' || x.valeur == null)) return { resultat:'introuvable', niveau:'crit' };
+  if(pres && pres.valeur === 'non_conforme' && rep.filter(x => x !== pres).every(x => x.valeur === 'na' || x.valeur == null)) return { resultat:'introuvable', niveau:'crit' };
   if(!nos.length) return { resultat:'conforme', niveau:null };
   const rang = { crit:3, maj:2, min:1 };
   let niv = anom && anom.niveau && rang[anom.niveau] ? anom.niveau : null;
