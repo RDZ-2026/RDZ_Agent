@@ -1,3 +1,5 @@
+<!-- RDZ · equipements-agent · v4 · 2026-12-01 · liste des sites = tous les sites actifs (table sites, comme les autres modules), triés par ordre alphabétique, y compris ceux sans équipement répertorié (l'agent peut y signaler les équipements au fil des rondes) ; message adapté sur un site vide. -->
+<!-- RDZ · equipements-agent · v3 · 2026-12-01 · bouton « ＋ Signaler un équipement non répertorié » dans la ronde : type, bâtiment / niveau, emplacement, position sur le plan, n° gravé, 2 photos, remarque → eq_signalements via RDZSync (l'agent ne crée jamais l'équipement ; validation au bureau). Nécessite migration-equipements-signalements.sql. -->
 <!-- RDZ · equipements-agent · v2 · 2026-12-01 · plans : boutons « Plans » dans la ronde (points colorés selon l'état, toucher un point ouvre le contrôle) et « 🗺 Voir sur le plan » dans le contrôle (équipement qui clignote) ; l'agent peut indiquer la nouvelle position d'un équipement déplacé ou pas encore placé — enregistrée dans le contrôle (plan_x/plan_y) et validée au bureau. Plans gardés sur le téléphone (Cache Storage « rdz-eq-plans ») pour le hors-réseau. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
 <!-- RDZ · equipements-agent · v1 · 2026-12-01 · création (RDZSync v5 collé tel quel, variante sans badge flottant : indicateur propre en bas d'écran) : ronde « Équipements de sécurité » pour l'agent — choix du site, liste triée (en retard → bientôt → jamais contrôlé → plus ancien), scan QR (équipement ?e=CODE ou zone ?z=CODE, aussi depuis l'appareil photo du téléphone), questionnaire par type (Oui/Non + gravité, date de révision relevée, n° gravé), « Tout conforme » en un geste, introuvable, 2 photos, remarque. Écriture via RDZSync v4 (eq_controles + photos bucket equipements-photos) ; anomalie → rapport main courante journal_entrees (si activé) + alerte mail/WhatsApp aux personnes configurées. Données du site gardées sur le téléphone : la ronde fonctionne sans réseau. -->
 <!DOCTYPE html>
@@ -517,10 +519,16 @@ async function refreshRef(){
   C.contacts = c.data || [];
 }
 async function refreshSiteList(){
-  const { data, error } = await sb.from('eq_elements').select('site_id,site_nom').eq('actif', true).limit(20000);
-  if(error) throw error;
-  const m = new Map(); (data||[]).forEach(e => { const k = String(e.site_id); const o = m.get(k) || { id:k, nom:e.site_nom || 'Site', n:0 }; o.n++; m.set(k, o); });
-  C.siteList = [...m.values()].sort((a,b) => a.nom.localeCompare(b.nom));
+  /* Tous les sites actifs (même liste que les autres modules), y compris ceux où rien n'est encore
+     répertorié : l'agent doit pouvoir les ouvrir pour y signaler les équipements. Tri alphabétique. */
+  const [s, e] = await Promise.all([
+    sb.from('sites').select('id,nom').eq('actif', true).order('nom'),
+    sb.from('eq_elements').select('site_id,site_nom').eq('actif', true).limit(20000)
+  ]);
+  if(s.error) throw s.error; if(e.error) throw e.error;
+  const m = new Map((s.data||[]).map(x => [String(x.id), { id:String(x.id), nom:x.nom || 'Site', n:0 }]));
+  (e.data||[]).forEach(x => { const o = m.get(String(x.site_id)); if(o) o.n++; });
+  C.siteList = [...m.values()].sort((a,b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity:'base' }));
 }
 async function refreshSite(id){
   const [e, z, d, pl] = await Promise.all([
@@ -567,7 +575,8 @@ function setHeader(title, sub, back){
 function show(fn, push){ if(push !== false) STACK.push(fn); fn(); window.scrollTo(0,0); }
 function goBack(){
   if(CUR && CUR.dirty && !confirm('Quitter sans enregistrer ce contrôle ?')) return;
-  CUR = null; stopScan(); STACK.pop(); const f = STACK[STACK.length-1] || screenSites; STACK = STACK.length ? STACK : [screenSites]; f();
+  if(SIG && SIG.dirty && !confirm('Quitter sans envoyer ce signalement ?')) return;
+  CUR = null; SIG = null; stopScan(); STACK.pop(); const f = STACK[STACK.length-1] || screenSites; STACK = STACK.length ? STACK : [screenSites]; f();
 }
 
 /* ───────────── Écran : choix du site ───────────── */
@@ -579,7 +588,7 @@ function screenSites(){
     <button class="btn red" onclick="openScan()">📷 Scanner un QR code</button>
     <div class="sec-h">Choisir le site de la ronde <button class="btn sm" onclick="reloadAll()">↻ Actualiser</button></div>
     ${list.length ? list.map(s => `<div class="site" onclick="pickSite('${esc(s.id)}')"><span style="font-size:22px">📍</span><div style="flex:1"><div class="nm">${esc(s.nom)}</div><div class="mt">${s.n} équipement(s)${C.sites[s.id] ? ' · disponible hors réseau' : ''}</div></div><span>›</span></div>`).join('')
-      : `<div class="state-msg">${navigator.onLine ? 'Aucun site avec des équipements.<br>Ils se créent dans le paramétrage (bureau).' : 'Pas de réseau et aucun site enregistré sur ce téléphone.<br>Ouvrez cette page une première fois avec du réseau.'}</div>`}
+      : `<div class="state-msg">${navigator.onLine ? 'Aucun site actif.' : 'Pas de réseau et aucun site enregistré sur ce téléphone.<br>Ouvrez cette page une première fois avec du réseau.'}</div>`}
     <p class="muted" style="margin-top:14px">Données du ${C.at ? dmyhm(C.at) : '—'}. Les sites ouverts une fois restent disponibles sans réseau.</p>`;
 }
 async function pickSite(id){
@@ -627,6 +636,7 @@ function screenRonde(){
   $('#app').innerHTML = `
     <div class="kpis"><div class="kpi late"><b>${n('late')}</b><span>Retard</span></div><div class="kpi soon"><b>${n('soon')}</b><span>Bientôt</span></div><div class="kpi"><b>${n('never')}</b><span>Jamais</span></div><div class="kpi done"><b>${n('done')}</b><span>Aujourd'hui</span></div></div>
     <button class="btn red" onclick="openScan()">📷 Scanner un QR code</button>
+    <button class="btn" style="margin-top:8px" onclick="openSignal()">＋ Signaler un équipement non répertorié</button>
     ${(sd.plans||[]).length ? `<div class="sec-h">Plans</div><div class="chips">${sd.plans.slice().sort((x,y) => (x.batiment||'').localeCompare(y.batiment||'') || rangNiveau(x.niveau) - rangNiveau(y.niveau)).map(p => `<button class="chip" onclick="openPlanId('${p.id}')">🗺 ${esc(plabel(pkey(p)))}</button>`).join('')}</div>` : ''}
     ${sd.zones.length ? `<div class="sec-h">Zones</div><div class="chips">${sd.zones.map(z => `<button class="chip" onclick="show(()=>screenZone('${z.id}'))">🗂 ${esc(z.nom)}</button>`).join('')}</div>` : ''}
     <div class="sec-h">Équipements</div>
@@ -641,7 +651,7 @@ function renderRondeList(groups){
   groups = groups || [['late','En retard'],['soon','Bientôt à échéance'],['never','Jamais contrôlés'],['ok','À jour — du plus ancien au plus récent'],['done','Contrôlés aujourd\'hui']];
   const list = rondeList();
   const box = $('#r-list'); if(!box) return;
-  if(!list.length){ box.innerHTML = '<div class="state-msg">Aucun équipement.</div>'; return; }
+  if(!list.length){ box.innerHTML = siteData().elements.length ? '<div class="state-msg">Aucun équipement.</div>' : '<div class="state-msg">Aucun équipement n\'est encore répertorié sur ce site.<br>Utilisez « ＋ Signaler un équipement non répertorié » pour chaque équipement trouvé pendant la ronde.</div>'; return; }
   box.innerHTML = groups.map(([k, lbl]) => {
     const g = list.filter(x => x.st.k === k); if(!g.length) return '';
     const collapsed = (k === 'ok' || k === 'done') && !FILTER.q;
@@ -750,10 +760,11 @@ function readPhoto(file){
 }
 ['ph-camera','ph-gallery'].forEach(id => document.getElementById(id).addEventListener('change', async ev => {
   const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
-  if(!f || !CUR) return;
-  if(CUR.photos.length >= 2){ toast('2 photos maximum'); return; }
+  const tgt = CUR || SIG;
+  if(!f || !tgt) return;
+  if(tgt.photos.length >= 2){ toast('2 photos maximum'); return; }
   const d = await readPhoto(f); if(!d){ toast('Photo illisible'); return; }
-  CUR.photos.push(d); CUR.dirty = true; screenControl(CUR.el.id);
+  tgt.photos.push(d); tgt.dirty = true; if(CUR) screenControl(CUR.el.id); else screenSignal();
 }));
 function delPhoto(i){ CUR.photos.splice(i,1); screenControl(CUR.el.id); }
 
@@ -949,16 +960,21 @@ async function openPlan(key, focusId, mode){
 }
 function openPlanEl(id){ const e = siteData().elements.find(v => v.id === id); if(e) openPlan(pkey(e), id, 'control'); }
 function openPlanId(id){ const p = plansOf().find(v => v.id === id); if(p) openPlan(pkey(p), null, 'view'); }
-function closePlan(){ const w = document.getElementById('plan-wrap'); if(w) w.remove(); PV = null; if(CUR) screenControl(CUR.el.id); }
+function closePlan(){ const w = document.getElementById('plan-wrap'); if(w) w.remove(); const m = PV && PV.mode; PV = null; if(m === 'signal' && SIG) screenSignal(); else if(CUR) screenControl(CUR.el.id); }
 function planZoom(d){ const Z = [1, 1.5, 2, 3, 4]; PV.zoom = Z[Math.max(0, Math.min(Z.length-1, Z.indexOf(PV.zoom) + d))]; document.getElementById('pv-canvas').style.width = (PV.zoom*100) + '%'; document.getElementById('pv-z').textContent = Math.round(PV.zoom*100) + ' %'; }
 function renderPlan(){
   const w = document.getElementById('plan-wrap'); if(!w || !PV) return;
   const els = siteData().elements.filter(e => pkey(e) === PV.key && e.plan_x != null && (FILTER.hr || !e.hors_ronde || e.id === PV.focus));
   const zones = siteData().zones.filter(z => z.plan_rect && (pkey(z) === PV.key || (!z.batiment && !z.niveau)));
   const f = PV.focus ? siteData().elements.find(e => e.id === PV.focus) : null;
-  const prop = CUR && f && CUR.el.id === f.id && CUR.plan_x != null ? CUR : null;
+  const prop = PV.mode === 'signal' ? (SIG && SIG.plan_x != null ? SIG : null) : (CUR && f && CUR.el.id === f.id && CUR.plan_x != null ? CUR : null);
   let bar = '';
-  if(PV.mode === 'control' && f){
+  if(PV.mode === 'signal'){
+    bar = PV.pick ? `<div class="pv-msg">👆 Touchez le plan à l'endroit où se trouve le nouvel équipement.</div><button class="btn" onclick="PV.pick=false;renderPlan()">Annuler</button>`
+      : (prop ? '<div class="pv-msg">✓ Position indiquée (point bleu).</div>' : '')
+        + `<div class="row2"><button class="btn" onclick="PV.pick=true;renderPlan()">📍 ${prop ? 'Changer la position' : 'Indiquer où il se trouve'}</button>${prop ? '<button class="btn" onclick="clearPick()">Annuler la position</button>' : ''}</div>
+        <button class="btn red" onclick="closePlan()">Retour au signalement</button>`;
+  } else if(PV.mode === 'control' && f){
     if(PV.pick) bar = `<div class="pv-msg">👆 Touchez le plan à l'endroit où se trouve l'équipement.</div><button class="btn" onclick="PV.pick=false;renderPlan()">Annuler</button>`;
     else bar = (prop ? `<div class="pv-msg">✓ Nouvelle position indiquée (point bleu). Elle sera validée au bureau.</div>` : (f.plan_x == null ? '<div class="pv-msg">Cet équipement n\'est pas encore placé sur le plan.</div>' : ''))
       + `<div class="row2"><button class="btn" onclick="PV.pick=true;renderPlan()">📍 ${f.plan_x == null && !prop ? 'Indiquer où il se trouve' : 'Il n\'est plus ici : indiquer le nouvel endroit'}</button>${prop ? '<button class="btn" onclick="clearPick()">Annuler la position</button>' : ''}</div>
@@ -977,12 +993,70 @@ function planTap(ev){
   if(!PV) return;
   const cv = document.getElementById('pv-canvas'), r = cv.getBoundingClientRect();
   const x = Math.round((ev.clientX - r.left) / r.width * 10000) / 100, y = Math.round((ev.clientY - r.top) / r.height * 10000) / 100;
-  if(PV.pick && CUR){ CUR.plan_x = Math.max(0, Math.min(100, x)); CUR.plan_y = Math.max(0, Math.min(100, y)); CUR.dirty = true; PV.pick = false; renderPlan(); toast('Position notée'); return; }
+  const tgt = PV.mode === 'signal' ? SIG : CUR;
+  if(PV.pick && tgt){ tgt.plan_x = Math.max(0, Math.min(100, x)); tgt.plan_y = Math.max(0, Math.min(100, y)); tgt.dirty = true; PV.pick = false; renderPlan(); toast('Position notée'); return; }
   const mk = ev.target.closest('.pmk[data-id]');
   if(mk && PV.mode === 'view'){ const id = mk.dataset.id; const w = document.getElementById('plan-wrap'); if(w) w.remove(); PV = null; openControl(id); }
   else if(mk && PV.mode === 'control'){ const e = siteData().elements.find(v => v.id === mk.dataset.id); if(e) toast(elName(e) + ' — ' + (e.emplacement||'')); }
 }
-function clearPick(){ if(CUR){ CUR.plan_x = null; CUR.plan_y = null; } renderPlan(); }
+function clearPick(){ const t = PV && PV.mode === 'signal' ? SIG : CUR; if(t){ t.plan_x = null; t.plan_y = null; } renderPlan(); }
+
+
+/* ───────────── Signaler un équipement non répertorié ─────────────
+   L'agent ne crée jamais d'équipement : il envoie un signalement (eq_signalements, via RDZSync,
+   même sans réseau), validé au bureau dans « 🔔 Modifications à valider » → « Créer l'équipement ». */
+let SIG = null;
+function openSignal(){
+  if(!C.types.filter(t => t.actif !== false).length){ toast('Aucun type d\'équipement : vérifiez le paramétrage'); return; }
+  SIG = { type_id:'', batiment: FILTER.bat || '', niveau:'', emplacement:'', numero:'', remarque:'', photos:[], plan_x:null, plan_y:null, dirty:false };
+  show(screenSignal);
+}
+function sigKey(){ return (SIG.batiment || '') + '|' + (SIG.niveau || ''); }
+function screenSignal(){
+  if(!SIG){ goBack(); return; }
+  setHeader('Nouvel équipement', SITE.nom, true);
+  const sd = siteData();
+  const bats = [...new Set(sd.elements.map(e => e.batiment).concat((sd.plans||[]).map(p => p.batiment)).filter(Boolean))].sort();
+  const nivs = [...new Set(sd.elements.filter(e => !SIG.batiment || e.batiment === SIG.batiment).map(e => e.niveau).concat((sd.plans||[]).filter(p => !SIG.batiment || p.batiment === SIG.batiment).map(p => p.niveau)).filter(Boolean))].sort((a,b) => rangNiveau(a) - rangNiveau(b));
+  const plan = (sd.plans||[]).find(p => pkey(p) === sigKey());
+  $('#app').innerHTML = `
+    <div class="info">Signalez ici un équipement présent sur place mais <b>pas encore répertorié</b> (pas d'étiquette QR). Il sera créé au bureau, puis étiqueté.</div>
+    <label class="f">Type d'équipement *</label>
+    <div class="chips" style="flex-wrap:wrap;overflow:visible">${C.types.filter(t => t.actif !== false).map(t => `<button class="chip ${SIG.type_id === t.id ? 'on' : ''}" onclick="SIG.type_id='${t.id}';SIG.dirty=true;screenSignal()">${esc(t.icone||'')} ${esc(t.nom)}</button>`).join('')}</div>
+    <div class="row2">
+      <div><label class="f">Bâtiment</label><input type="text" list="sg-dlb" value="${esc(SIG.batiment)}" onchange="SIG.batiment=this.value.trim();SIG.plan_x=null;SIG.plan_y=null;SIG.dirty=true;screenSignal()"></div>
+      <div><label class="f">Niveau</label><input type="text" list="sg-dln" value="${esc(SIG.niveau)}" onchange="SIG.niveau=this.value.trim();SIG.plan_x=null;SIG.plan_y=null;SIG.dirty=true;screenSignal()"></div>
+    </div>
+    <datalist id="sg-dlb">${bats.map(b => `<option value="${esc(b)}">`).join('')}</datalist><datalist id="sg-dln">${nivs.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <label class="f">Emplacement *</label>
+    <input type="text" value="${esc(SIG.emplacement)}" placeholder="ex. Couloir 2e, à côté de l'ascenseur" oninput="SIG.emplacement=this.value;SIG.dirty=true">
+    ${plan ? `<button class="btn" style="margin-top:10px" onclick="openPlanSig()">🗺 ${SIG.plan_x != null ? 'Position indiquée sur le plan ✓ (modifier)' : 'Indiquer sa position sur le plan'}</button>` : (SIG.batiment || SIG.niveau ? '<p class="muted" style="margin-top:6px">Pas de plan pour ce bâtiment / niveau.</p>' : '')}
+    <label class="f">N° gravé sur l'appareil (si visible)</label>
+    <input type="text" value="${esc(SIG.numero)}" oninput="SIG.numero=this.value;SIG.dirty=true">
+    <label class="f">Photos (recommandée)</label>
+    <div class="row2"><button class="btn" onclick="$('#ph-camera').click()">📷 Caméra</button><button class="btn" onclick="$('#ph-gallery').click()">🖼 Galerie</button></div>
+    <div class="photos">${SIG.photos.map((p,i) => `<div class="ph"><img src="${p}" alt=""><button onclick="SIG.photos.splice(${i},1);screenSignal()">✕</button></div>`).join('')}</div>
+    <label class="f">Remarque</label>
+    <textarea placeholder="Tout ce qui aide à le retrouver ou à le décrire…" oninput="SIG.remarque=this.value;SIG.dirty=true">${esc(SIG.remarque)}</textarea>
+    <button class="btn red" style="margin-top:14px" onclick="sendSignal()">Envoyer le signalement</button>`;
+}
+function openPlanSig(){ const k = sigKey(); openPlan(k, null, 'signal'); }
+function sendSignal(){
+  if(!SIG) return;
+  if(!agentNom()){ alert('Agent non identifié sur ce téléphone.\nConnectez-vous d\'abord depuis l\'application RDZ.'); return; }
+  if(!SIG.type_id){ alert('Choisissez le type d\'équipement.'); return; }
+  if(!SIG.emplacement.trim()){ alert('Indiquez l\'emplacement.'); return; }
+  const t = typeOf(SIG.type_id), id = uid();
+  const row = { id, site_id: SITE.id, site_nom: SITE.nom, type_id: SIG.type_id, type_nom: t ? t.nom : null,
+    batiment: SIG.batiment || null, niveau: SIG.niveau || null, emplacement: SIG.emplacement.trim(), numero: SIG.numero.trim() || null,
+    remarque: SIG.remarque.trim() || null, agent_nom: agentNom(), signale_at: new Date().toISOString() };
+  if(SIG.plan_x != null){ row.plan_x = SIG.plan_x; row.plan_y = SIG.plan_y; }
+  RDZSync.save({ module: MODULE, table:'eq_signalements', row, op:'upsert', onConflict:'id', bucket: BUCKET, photoField:'photo_url',
+    photos: SIG.photos.map((p,i) => ({ name:`sig_${id}_${i+1}.jpg`, dataUrl:p, field: i === 0 ? 'photo_url' : 'photo2_url' })) });
+  SIG = null; STACK.pop();
+  toast('✓ Signalement envoyé — il sera validé au bureau');
+  (STACK[STACK.length-1] || screenRonde)(); window.scrollTo(0,0);
+}
 
 /* ───────────── Démarrage ───────────── */
 (async function init(){
