@@ -1,3 +1,4 @@
+<!-- RDZ · equipements-agent · v5 · 2026-12-01 · réponses Conforme / Non conforme / Non applicable / Non contrôlé / Contrôle impossible (boutons, aucune présélection ; justification obligatoire pour les 3 derniers ; non contrôlé/impossible ⇒ contrôle « incomplet », jamais conforme) ; bouton « Tout conforme » supprimé ; anomalies en cours et contrôles incomplets remontés en tête de ronde ; fréquence par site et par type (eq_frequences_site). Nécessite migration-equipements-v2.sql. -->
 <!-- RDZ · equipements-agent · v4 · 2026-12-01 · liste des sites = tous les sites actifs (table sites, comme les autres modules), triés par ordre alphabétique, y compris ceux sans équipement répertorié (l'agent peut y signaler les équipements au fil des rondes) ; message adapté sur un site vide. -->
 <!-- RDZ · equipements-agent · v3 · 2026-12-01 · bouton « ＋ Signaler un équipement non répertorié » dans la ronde : type, bâtiment / niveau, emplacement, position sur le plan, n° gravé, 2 photos, remarque → eq_signalements via RDZSync (l'agent ne crée jamais l'équipement ; validation au bureau). Nécessite migration-equipements-signalements.sql. -->
 <!-- RDZ · equipements-agent · v2 · 2026-12-01 · plans : boutons « Plans » dans la ronde (points colorés selon l'état, toucher un point ouvre le contrôle) et « 🗺 Voir sur le plan » dans le contrôle (équipement qui clignote) ; l'agent peut indiquer la nouvelle position d'un équipement déplacé ou pas encore placé — enregistrée dans le contrôle (plan_x/plan_y) et validée au bureau. Plans gardés sur le téléphone (Cache Storage « rdz-eq-plans ») pour le hors-réseau. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
@@ -55,6 +56,7 @@ a.btn{text-decoration:none}
 .item .n{font-weight:700;font-size:15.5px}
 .item .s{font-size:13.5px;margin-top:2px}
 .item .l{font-size:12.5px;color:#666;margin-top:1px}
+.item.anom{border-left-color:var(--danger);background:#fbeceb}
 .item.late{border-left-color:var(--danger);background:#fbeceb}
 .item.soon{border-left-color:#c79300;background:#fdf5df}
 .item.never{border-left-color:#777;background:#eeeceb}
@@ -69,7 +71,7 @@ a.btn{text-decoration:none}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
 .chip{flex:0 0 auto;border:1px solid var(--line);background:#fff;padding:8px 13px;border-radius:999px;font-family:inherit;font-size:13.5px;font-weight:700;color:#444;cursor:pointer}
 .chip.on{background:var(--red);border-color:var(--red);color:#fff}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:12px}
 .kpi{background:#fff;border:1px solid var(--line);border-radius:var(--radius-ui);padding:8px 4px;text-align:center}
 .kpi b{display:block;font-size:20px}
 .kpi span{font-size:11px;color:#666;font-weight:700;text-transform:uppercase}
@@ -114,6 +116,12 @@ details.more summary{font-weight:700;font-size:14.5px;cursor:pointer;color:#444}
 #sync-bar{position:fixed;left:0;right:0;bottom:0;z-index:120;background:#1a1a1a;color:#fff;padding:10px 14px calc(10px + env(safe-area-inset-bottom));font-size:14px;display:flex;flex-direction:column;gap:8px}
 #sync-bar .l{display:flex;gap:14px;flex-wrap:wrap}
 #sync-bar .btn{padding:11px;font-size:14.5px}
+.yn3{display:flex;gap:6px;margin-top:6px}
+.yn3 button{flex:1;font-family:inherit;font-size:13px;font-weight:700;padding:10px 2px;border-radius:var(--radius-ui);border:1px solid var(--line);background:#f2f2f2;color:#666;cursor:pointer;line-height:1.15}
+.yn3 button.oth.on{background:#5b5f66;border-color:#5b5f66;color:#fff}
+.q.na{border-color:#c9c9c9;background:#f6f6f6}
+.q textarea.just{margin-top:8px;min-height:56px;border-color:#b8860b}
+.result.na{background:#fff3d6;color:#6b4e00}
 /* ── Plans (étape 4) ── */
 #plan-wrap{position:fixed;inset:0;z-index:180;background:#f4f4f4;display:flex;flex-direction:column}
 #plan-wrap .pv-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:#fff;border-bottom:1px solid var(--line);font-size:16px}
@@ -517,6 +525,8 @@ async function refreshRef(){
   C.types = t.data || []; C.questions = q.data || [];
   C.reglages = {}; (r.data || []).forEach(x => C.reglages[x.k] = x.v);
   C.contacts = c.data || [];
+  const f = await sb.from('eq_frequences_site').select('site_id,type_id,frequence_jours');   // absente avant la migration v2 : ignorée
+  C.freqSite = f.error ? (C.freqSite || []) : (f.data || []);
 }
 async function refreshSiteList(){
   /* Tous les sites actifs (même liste que les autres modules), y compris ceux où rien n'est encore
@@ -550,18 +560,28 @@ function dernier(elId){
   if(!srv) return loc || null; if(!loc) return srv;
   return loc.fait_at > srv.fait_at ? loc : srv;
 }
-function freqOf(el){ const t = typeOf(el.type_id); return el.frequence_jours || (t && t.frequence_jours) || 30; }
+/* Fréquence : 1) celle de l'équipement, 2) celle du type POUR CE SITE, 3) celle du type par défaut. */
+function freqOf(el){
+  if(el.frequence_jours) return el.frequence_jours;
+  const fs = (C.freqSite || []).find(x => String(x.site_id) === String(el.site_id) && x.type_id === el.type_id);
+  if(fs && fs.frequence_jours) return fs.frequence_jours;
+  const t = typeOf(el.type_id); return (t && t.frequence_jours) || 30;
+}
 function statut(el){
   const d = dernier(el.id), now = Date.now();
-  if(!d) return { k:'never', rang:2, txt:'Jamais contrôlé', d:null };
+  if(!d) return { k:'never', rang:3, txt:'Jamais contrôlé', d:null };
   const due = new Date(d.fait_at).getTime() + freqOf(el) * 86400000;
   const days = Math.round((due - now) / 86400000);
   const today = ymd(new Date(d.fait_at)) === ymd(new Date());
-  if(today) return { k:'done', rang:5, txt:'Contrôlé aujourd\'hui' + (d.resultat !== 'conforme' ? ' — anomalie' : ''), d };
-  if(due < now){ const late = Math.max(1, Math.round((now - due) / 86400000)); return { k:'late', rang:0, txt:`En retard de ${late} jour${late>1?'s':''}`, d, sort:-late }; }
-  if(days <= joursAlerte()) return { k:'soon', rang:1, txt: days <= 0 ? 'À contrôler aujourd\'hui' : `Échéance dans ${days} jour${days>1?'s':''}`, d, sort:days };
+  const anom = (d.resultat === 'anomalie' || d.resultat === 'introuvable') && d.anomalie_statut !== 'cloturee';
+  if(today) return { k:'done', rang:6, txt:'Contrôlé aujourd\'hui' + (anom ? ' — anomalie' : d.resultat === 'incomplet' ? ' — incomplet' : ''), d };
+  /* Anomalie en cours ou contrôle incomplet : à revérifier en priorité, quelle que soit l'échéance. */
+  if(anom) return { k:'anom', rang:0, txt:`Anomalie en cours depuis le ${dmy(d.fait_at)}`, d, sort:new Date(d.fait_at).getTime() };
+  if(d.resultat === 'incomplet') return { k:'anom', rang:0, txt:`Contrôle incomplet le ${dmy(d.fait_at)} — à reprendre`, d, sort:new Date(d.fait_at).getTime() };
+  if(due < now){ const late = Math.max(1, Math.round((now - due) / 86400000)); return { k:'late', rang:1, txt:`En retard de ${late} jour${late>1?'s':''}`, d, sort:-late }; }
+  if(days <= joursAlerte()) return { k:'soon', rang:2, txt: days <= 0 ? 'À contrôler aujourd\'hui' : `Échéance dans ${days} jour${days>1?'s':''}`, d, sort:days };
   const ago = Math.floor((now - new Date(d.fait_at).getTime()) / 86400000);
-  return { k:'ok', rang:3, txt:`Contrôlé il y a ${ago} jour${ago>1?'s':''}`, d, sort:-ago };
+  return { k:'ok', rang:4, txt:`Contrôlé il y a ${ago} jour${ago>1?'s':''}`, d, sort:-ago };
 }
 function elName(el){ const t = typeOf(el.type_id); return (t ? t.nom : 'Équipement'); }
 function elIcon(el){ const t = typeOf(el.type_id); return t ? (t.icone || '🧯') : '🧯'; }
@@ -618,7 +638,7 @@ function rondeList(){
 }
 function itemHtml(x, onclick){
   const d = x.st.d;
-  const anom = d && d.resultat !== 'conforme' && d.anomalie_statut !== 'cloturee';
+  const anom = d && (d.resultat === 'anomalie' || d.resultat === 'introuvable') && d.anomalie_statut !== 'cloturee' && x.st.k !== 'anom';
   return `<div class="item ${x.st.k}" onclick="${onclick}">
     <span class="ic">${elIcon(x.e)}</span>
     <div class="bd"><div class="n">${esc(elName(x.e))} — ${esc(x.e.emplacement || 'à préciser')}</div>
@@ -632,9 +652,9 @@ function screenRonde(){
   const n = k => all.filter(s => s.k === k).length;
   const bats = [...new Set(sd.elements.map(e => e.batiment || '').filter(Boolean))].sort();
   const list = rondeList();
-  const groups = [['late','En retard'],['soon','Bientôt à échéance'],['never','Jamais contrôlés'],['ok','À jour — du plus ancien au plus récent'],['done','Contrôlés aujourd\'hui']];
+  const groups = [['anom','Anomalie en cours ou contrôle incomplet — à revérifier'],['late','En retard'],['soon','Bientôt à échéance'],['never','Jamais contrôlés'],['ok','À jour — du plus ancien au plus récent'],['done','Contrôlés aujourd\'hui']];
   $('#app').innerHTML = `
-    <div class="kpis"><div class="kpi late"><b>${n('late')}</b><span>Retard</span></div><div class="kpi soon"><b>${n('soon')}</b><span>Bientôt</span></div><div class="kpi"><b>${n('never')}</b><span>Jamais</span></div><div class="kpi done"><b>${n('done')}</b><span>Aujourd'hui</span></div></div>
+    <div class="kpis"><div class="kpi late"><b>${n('anom')}</b><span>Anomalies</span></div><div class="kpi late"><b>${n('late')}</b><span>Retard</span></div><div class="kpi soon"><b>${n('soon')}</b><span>Bientôt</span></div><div class="kpi"><b>${n('never')}</b><span>Jamais</span></div><div class="kpi done"><b>${n('done')}</b><span>Aujourd'hui</span></div></div>
     <button class="btn red" onclick="openScan()">📷 Scanner un QR code</button>
     <button class="btn" style="margin-top:8px" onclick="openSignal()">＋ Signaler un équipement non répertorié</button>
     ${(sd.plans||[]).length ? `<div class="sec-h">Plans</div><div class="chips">${sd.plans.slice().sort((x,y) => (x.batiment||'').localeCompare(y.batiment||'') || rangNiveau(x.niveau) - rangNiveau(y.niveau)).map(p => `<button class="chip" onclick="openPlanId('${p.id}')">🗺 ${esc(plabel(pkey(p)))}</button>`).join('')}</div>` : ''}
@@ -648,7 +668,7 @@ function screenRonde(){
   renderRondeList(groups);
 }
 function renderRondeList(groups){
-  groups = groups || [['late','En retard'],['soon','Bientôt à échéance'],['never','Jamais contrôlés'],['ok','À jour — du plus ancien au plus récent'],['done','Contrôlés aujourd\'hui']];
+  groups = groups || [['anom','Anomalie en cours ou contrôle incomplet — à revérifier'],['late','En retard'],['soon','Bientôt à échéance'],['never','Jamais contrôlés'],['ok','À jour — du plus ancien au plus récent'],['done','Contrôlés aujourd\'hui']];
   const list = rondeList();
   const box = $('#r-list'); if(!box) return;
   if(!list.length){ box.innerHTML = siteData().elements.length ? '<div class="state-msg">Aucun équipement.</div>' : '<div class="state-msg">Aucun équipement n\'est encore répertorié sur ce site.<br>Utilisez « ＋ Signaler un équipement non répertorié » pour chaque équipement trouvé pendant la ronde.</div>'; return; }
@@ -678,7 +698,7 @@ function screenControl(elId){
   const el = siteData().elements.find(e => e.id === elId);
   if(!el){ toast('Équipement introuvable'); return; }
   if(!CUR || CUR.el.id !== elId){
-    CUR = { el, rep:{}, photos:[], remarque:'', nouvel_emplacement:'', numero_releve:'', plan_x:null, plan_y:null, dirty:false, introuvable:false };
+    CUR = { el, rep:{}, just:{}, photos:[], remarque:'', nouvel_emplacement:'', numero_releve:'', plan_x:null, plan_y:null, dirty:false, introuvable:false };
   }
   const t = typeOf(el.type_id), qs = questionsOf(el.type_id), d = dernier(el.id), st = statut(el);
   setHeader(elName(el), SITE.nom, true);
@@ -687,10 +707,10 @@ function screenControl(elId){
       <div class="t">${elIcon(el)} ${esc(elName(el))}${el.modele ? ' · ' + esc(el.modele) : ''}</div>
       <div class="n">${esc(el.emplacement || 'Emplacement à préciser')}</div>
       <div class="l">${esc(lieu(el))}${el.numero ? ' · N° ' + esc(el.numero) : ''} · <span class="code">${esc(el.code)}</span></div>
-      <div class="x">${d ? `Dernier contrôle : <b>${dmyhm(d.fait_at)}</b>${d.agent_nom ? ' par ' + esc(d.agent_nom) : ''} — ${d.resultat === 'conforme' ? '<span class="tag t-ok">Conforme</span>' : '<span class="tag t-crit">Anomalie</span>'}` : 'Jamais contrôlé'}<br>À contrôler tous les ${freqOf(el)} jours${d ? ' · <b>' + esc(st.txt) + '</b>' : ''}${el.infos ? '<br>📌 ' + esc(el.infos) : ''}${el.hors_ronde ? '<br><span class="tag t-grey">Hors ronde</span>' : ''}</div>
+      <div class="x">${d ? `Dernier contrôle : <b>${dmyhm(d.fait_at)}</b>${d.agent_nom ? ' par ' + esc(d.agent_nom) : ''} — ${d.resultat === 'conforme' ? '<span class="tag t-ok">Conforme</span>' : d.resultat === 'incomplet' ? '<span class="tag t-maj">Incomplet</span>' : '<span class="tag t-crit">Anomalie</span>'}` : 'Jamais contrôlé'}<br>À contrôler tous les ${freqOf(el)} jours${d ? ' · <b>' + esc(st.txt) + '</b>' : ''}${el.infos ? '<br>📌 ' + esc(el.infos) : ''}${el.hors_ronde ? '<br><span class="tag t-grey">Hors ronde</span>' : ''}</div>
     </div>
     ${planFor(el) ? `<button class="btn" style="margin-bottom:12px" onclick="openPlanEl('${el.id}')">🗺 ${el.plan_x != null ? 'Voir sur le plan' : 'Plan de l\'étage (équipement pas encore placé)'}${CUR.plan_x != null ? ' — nouvelle position notée ✓' : ''}</button>` : ''}
-    ${qs.length ? `<div class="row2" style="margin-bottom:12px"><button class="btn ok" onclick="allYes()">✓ Tout conforme</button><button class="btn" onclick="introuvable()">❓ Introuvable</button></div>` : '<div class="info">Aucune question pour ce type : vérifiez le paramétrage. Vous pouvez quand même signaler une anomalie dans la remarque.</div>'}
+    ${qs.length ? `<button class="btn" style="margin-bottom:12px" onclick="introuvable()">❓ Équipement introuvable</button>` : '<div class="info">Aucune question pour ce type : vérifiez le paramétrage. Vous pouvez quand même signaler une anomalie dans la remarque.</div>'}
     <div id="c-qs">${qs.map(q => qHtml(q)).join('')}</div>
     <label class="f">Photos ${hasNo() ? '(recommandée pour l\'anomalie)' : '(facultatif)'}</label>
     <div class="row2"><button class="btn" onclick="$('#ph-camera').click()">📷 Caméra</button><button class="btn" onclick="$('#ph-gallery').click()">🖼 Galerie</button></div>
@@ -705,13 +725,20 @@ function screenControl(elId){
     <button class="btn red" style="margin-top:6px" onclick="validate()">Valider le contrôle</button>`;
   renderResult();
 }
+/* Réponses d'un point de contrôle : boutons (jamais de menu déroulant), aucune présélection.
+   Non applicable / Non contrôlé / Contrôle impossible exigent une justification. */
+const REP = { conforme:'Conforme', non_conforme:'Non conforme', na:'Non applicable', non_controle:'Non contrôlé', impossible:'Contrôle impossible' };
+const REP_JUST = ['na','non_controle','impossible'];
 function qHtml(q){
   const v = CUR.rep[q.id];
   if(q.reponse === 'oui_non'){
     const c = CRIT[q.criticite] || CRIT.maj;
-    return `<div class="q ${v === 'non' ? 'no' : ''}" id="q-${q.id}"><div class="ql">${esc(q.libelle)}</div>${q.aide ? `<div class="qa">${esc(q.aide)}</div>` : ''}
-      <div class="yn"><button class="yes ${v === 'oui' ? 'on' : ''}" onclick="setRep('${q.id}','oui')">Oui</button><button class="no ${v === 'non' ? 'on' : ''}" onclick="setRep('${q.id}','non')">Non</button></div>
-      ${v === 'non' ? `<div class="qa" style="margin-top:8px"><span class="tag t-${q.criticite||'maj'}">${c.lbl}</span> ${c.delai}</div>` : ''}</div>`;
+    const b = (k, cls) => `<button class="${cls} ${v === k ? 'on' : ''}" onclick="setRep('${q.id}','${k}')">${REP[k]}</button>`;
+    return `<div class="q ${v === 'non_conforme' ? 'no' : REP_JUST.includes(v) ? 'na' : ''}" id="q-${q.id}"><div class="ql">${esc(q.libelle)}</div>${q.aide ? `<div class="qa">${esc(q.aide)}</div>` : ''}
+      <div class="yn">${b('conforme','yes')}${b('non_conforme','no')}</div>
+      <div class="yn3">${b('na','oth')}${b('non_controle','oth')}${b('impossible','oth')}</div>
+      ${v === 'non_conforme' ? `<div class="qa" style="margin-top:8px"><span class="tag t-${q.criticite||'maj'}">${c.lbl}</span> ${c.delai}</div>` : ''}
+      ${REP_JUST.includes(v) ? `<textarea class="just" placeholder="Justification obligatoire : pourquoi « ${REP[v].toLowerCase()} » ?" oninput="CUR.just['${q.id}']=this.value;CUR.dirty=true">${esc(CUR.just[q.id] || '')}</textarea>` : ''}</div>`;
   }
   const type = { mois:'month', date:'date', nombre:'number', texte:'text' }[q.reponse] || 'text';
   return `<div class="q"><div class="ql">${esc(q.libelle)}</div>${q.aide ? `<div class="qa">${esc(q.aide)}</div>` : ''}
@@ -721,29 +748,34 @@ function setRep(id, v){
   CUR.rep[id] = CUR.rep[id] === v ? undefined : v; CUR.dirty = true; CUR.introuvable = false;
   const q = C.questions.find(x => x.id === id);
   $('#q-' + id).outerHTML = qHtml(q); renderResult();
+  const t = document.querySelector('#q-' + id + ' textarea.just'); if(t) t.focus();
 }
-function allYes(){ questionsOf(CUR.el.type_id).filter(q => q.reponse === 'oui_non').forEach(q => CUR.rep[q.id] = 'oui'); CUR.dirty = true; CUR.introuvable = false; screenControl(CUR.el.id); toast('Tout coché « Oui » — modifiez si besoin'); }
 function introuvable(){
   if(!confirm('Signaler cet équipement comme introuvable ?\nC\'est une anomalie critique.')) return;
   CUR.introuvable = true; CUR.dirty = true;
   questionsOf(CUR.el.type_id).filter(q => q.reponse === 'oui_non').forEach(q => CUR.rep[q.id] = undefined);
   screenControl(CUR.el.id);
 }
-function hasNo(){ return !!CUR && (CUR.introuvable || Object.values(CUR.rep).includes('non')); }
+function hasNo(){ return !!CUR && (CUR.introuvable || Object.values(CUR.rep).includes('non_conforme')); }
 function evaluate(){
   const qs = questionsOf(CUR.el.type_id);
-  if(CUR.introuvable) return { resultat:'introuvable', niveau:'crit', manquantes:[] };
-  const nos = qs.filter(q => q.reponse === 'oui_non' && CUR.rep[q.id] === 'non');
-  const manquantes = qs.filter(q => q.reponse === 'oui_non' && !CUR.rep[q.id]);
+  if(CUR.introuvable) return { resultat:'introuvable', niveau:'crit', manquantes:[], sansJust:[], nos:[], nc:[] };
+  const yn = qs.filter(q => q.reponse === 'oui_non');
+  const nos = yn.filter(q => CUR.rep[q.id] === 'non_conforme');
+  const nc = yn.filter(q => CUR.rep[q.id] === 'non_controle' || CUR.rep[q.id] === 'impossible');
+  const manquantes = yn.filter(q => !CUR.rep[q.id]);
+  const sansJust = yn.filter(q => REP_JUST.includes(CUR.rep[q.id]) && !String(CUR.just[q.id] || '').trim());
   let niveau = null; nos.forEach(q => { const k = q.criticite || 'maj'; if(!niveau || CRIT[k].rang > CRIT[niveau].rang) niveau = k; });
-  return { resultat: nos.length ? 'anomalie' : 'conforme', niveau, nos, manquantes };
+  /* Un point non contrôlé ou impossible n'est JAMAIS compté comme conforme : le contrôle est « incomplet ». */
+  return { resultat: nos.length ? 'anomalie' : nc.length ? 'incomplet' : 'conforme', niveau, nos, nc, manquantes, sansJust };
 }
 function renderResult(){
   const r = evaluate(), box = $('#c-res'); if(!box) return;
   if(CUR.introuvable) box.innerHTML = '<div class="result ko">❓ Introuvable — anomalie critique</div>';
-  else if(r.resultat === 'anomalie') box.innerHTML = `<div class="result ko">⚠ Anomalie ${CRIT[r.niveau].lbl.toLowerCase()} — ${CRIT[r.niveau].delai}</div>`;
-  else if(!r.manquantes.length) box.innerHTML = '<div class="result ok">✓ Conforme</div>';
-  else box.innerHTML = `<p class="muted" style="margin:12px 0">${r.manquantes.length} question(s) sans réponse.</p>`;
+  else if(r.manquantes.length) box.innerHTML = `<p class="muted" style="margin:12px 0">${r.manquantes.length} point(s) de contrôle sans réponse.</p>`;
+  else if(r.resultat === 'anomalie') box.innerHTML = `<div class="result ko">⚠ Anomalie ${CRIT[r.niveau].lbl.toLowerCase()} — ${CRIT[r.niveau].delai}${r.nc.length ? ` · ${r.nc.length} point(s) non contrôlé(s)` : ''}</div>`;
+  else if(r.resultat === 'incomplet') box.innerHTML = `<div class="result na">◐ Contrôle incomplet — ${r.nc.length} point(s) non contrôlé(s) ou impossible(s). L'équipement restera à revérifier.</div>`;
+  else box.innerHTML = '<div class="result ok">✓ Conforme</div>';
 }
 
 /* Photos : compressées avant stockage (file d'attente sur le téléphone). */
@@ -773,11 +805,14 @@ function validate(){
   if(!CUR) return;
   const el = CUR.el, t = typeOf(el.type_id), qs = questionsOf(el.type_id), r = evaluate();
   if(!agentNom()){ alert('Agent non identifié sur ce téléphone.\nConnectez-vous d\'abord depuis l\'application RDZ, puis refaites le contrôle.'); return; }
-  if(!CUR.introuvable && r.manquantes.length){ alert('Répondez à toutes les questions Oui / Non :\n• ' + r.manquantes.map(q => q.libelle).join('\n• ')); return; }
-  if(r.resultat !== 'conforme' && !CUR.photos.length && !CUR.remarque.trim() && !confirm('Anomalie sans photo ni remarque.\nEnregistrer quand même ?')) return;
+  if(!CUR.introuvable && r.manquantes.length){ alert('Répondez à tous les points de contrôle :\n• ' + r.manquantes.map(q => q.libelle).join('\n• ')); return; }
+  if(!CUR.introuvable && r.sansJust.length){ alert('Justification obligatoire pour :\n• ' + r.sansJust.map(q => q.libelle + ' (' + REP[CUR.rep[q.id]].toLowerCase() + ')').join('\n• ')); return; }
+  if((r.resultat === 'anomalie' || r.resultat === 'introuvable') && !CUR.photos.length && !CUR.remarque.trim() && !confirm('Anomalie sans photo ni remarque.\nEnregistrer quand même ?')) return;
   const now = new Date(), id = uid();
   const reponses = CUR.introuvable ? [] : qs.map(q => ({ q_id:q.id, libelle:q.libelle, reponse_type:q.reponse, valeur: CUR.rep[q.id] ?? null,
-    conforme: q.reponse === 'oui_non' ? CUR.rep[q.id] === 'oui' : null, criticite: q.reponse === 'oui_non' ? (q.criticite || 'maj') : null }));
+    conforme: q.reponse === 'oui_non' ? (CUR.rep[q.id] === 'conforme' ? true : CUR.rep[q.id] === 'non_conforme' ? false : null) : null,
+    justification: q.reponse === 'oui_non' && REP_JUST.includes(CUR.rep[q.id]) ? String(CUR.just[q.id] || '').trim() : null,
+    criticite: q.reponse === 'oui_non' ? (q.criticite || 'maj') : null }));
   const revQ = qs.find(q => q.reponse === 'mois' && CUR.rep[q.id]);
   const row = {
     id, element_id: el.id, element_code: el.code, type_nom: t ? t.nom : null,
@@ -786,15 +821,16 @@ function validate(){
     reponses, remarque: CUR.remarque.trim() || null, nouvel_emplacement: CUR.nouvel_emplacement.trim() || null,
     numero_releve: CUR.numero_releve.trim() || null, revision_date: revQ ? CUR.rep[revQ.id] + '-01' : null,
     ronde_id: `${SITE.id}|${agentNom()}|${ymd(now)}`, main_courante: false,
-    anomalie_statut: r.resultat === 'conforme' ? null : 'ouverte'
+    anomalie_statut: (r.resultat === 'anomalie' || r.resultat === 'introuvable') ? 'ouverte' : null
   };
   if(CUR.plan_x != null){ row.plan_x = CUR.plan_x; row.plan_y = CUR.plan_y; }
-  const wantMC = r.resultat !== 'conforme' && C.reglages.main_courante !== false;
+  const isAnom = r.resultat === 'anomalie' || r.resultat === 'introuvable';
+  const wantMC = isAnom && C.reglages.main_courante !== false;
   row.main_courante = wantMC;
   RDZSync.save({ module: MODULE, table:'eq_controles', row, op:'upsert', onConflict:'id', bucket: BUCKET, photoField:'photo_url',
     photos: CUR.photos.map((p,i) => ({ name:`${id}_${i+1}.jpg`, dataUrl:p, field: i === 0 ? 'photo_url' : 'photo2_url' })) });
   if(wantMC){
-    const lignes = r.resultat === 'introuvable' ? ['Équipement introuvable à son emplacement.'] : r.nos.map(q => `• ${q.libelle} : NON (${CRIT[q.criticite||'maj'].lbl})`);
+    const lignes = r.resultat === 'introuvable' ? ['Équipement introuvable à son emplacement.'] : r.nos.map(q => `• ${q.libelle} : NON CONFORME (${CRIT[q.criticite||'maj'].lbl})`);
     RDZSync.save({ module: MODULE, table:'journal_entrees', row: {
       date_rapport: ymd(now), heure_rapport: hm(now), agent_nom: agentNom(),
       situation: `Contrôle équipements de sécurité — anomalie ${CRIT[r.niveau].lbl.toLowerCase()} (${CRIT[r.niveau].delai}).\n${elName(el)} « ${el.emplacement||''} » (${lieu(el)}${el.numero ? ', N° ' + el.numero : ''}, code ${el.code}).\n${lignes.join('\n')}${row.remarque ? '\nRemarque de l\'agent : ' + row.remarque : ''}${row.nouvel_emplacement ? '\nNouvel emplacement : ' + row.nouvel_emplacement : ''}`,
@@ -809,8 +845,8 @@ function validate(){
   const done = { el, row, r };
   CUR = null;
   STACK.pop();
-  if(r.resultat !== 'conforme') show(() => screenAlert(done));
-  else { toast('✓ Contrôle enregistré'); (STACK[STACK.length-1] || screenRonde)(); window.scrollTo(0,0); }
+  if(isAnom) show(() => screenAlert(done));
+  else { toast(r.resultat === 'incomplet' ? '◐ Contrôle incomplet enregistré — à reprendre' : '✓ Contrôle enregistré'); (STACK[STACK.length-1] || screenRonde)(); window.scrollTo(0,0); }
 }
 
 /* ───────────── Écran : prévenir après une anomalie ───────────── */
@@ -818,7 +854,7 @@ function screenAlert(done){
   const { el, row, r } = done;
   setHeader('Anomalie enregistrée', SITE.nom, true);
   const contacts = (C.contacts||[]).filter(c => c.actif !== false && (!(c.site_ids||[]).length || c.site_ids.includes(SITE.id)) && (c.niveaux||[]).includes(r.niveau));
-  const lignes = r.resultat === 'introuvable' ? ['Équipement introuvable.'] : r.nos.map(q => `- ${q.libelle} : NON`);
+  const lignes = r.resultat === 'introuvable' ? ['Équipement introuvable.'] : r.nos.map(q => `- ${q.libelle} : NON CONFORME`);
   const txt = `RDZ — Anomalie ${CRIT[r.niveau].lbl.toLowerCase()} (${CRIT[r.niveau].delai})\n${SITE.nom}\n${elName(el)} : ${el.emplacement||''} (${lieu(el)}${el.numero ? ', N° ' + el.numero : ''})\n${lignes.join('\n')}${row.remarque ? '\nRemarque : ' + row.remarque : ''}\nConstaté le ${dmyhm(row.fait_at)} par ${row.agent_nom}.`;
   const subj = `RDZ — Anomalie ${CRIT[r.niveau].lbl.toLowerCase()} — ${elName(el)} — ${SITE.nom}`;
   const mails = contacts.filter(c => c.email).map(c => c.email);
