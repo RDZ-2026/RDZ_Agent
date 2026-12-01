@@ -1,3 +1,4 @@
+<!-- RDZ · equipements-config · v2 · 2026-12-01 · onglet « 🗺 Plans » par site : un plan par bâtiment + niveau (image JPG/PNG ou 1re page d'un PDF, bucket equipements-plans, table eq_plans), placement des équipements (clic puis clic, points déplaçables, enchaînement automatique sur le suivant à placer), zones tracées en rectangle, couleur des points = état du dernier contrôle, validation des déplacements / n° gravés signalés par les agents. Nécessite migration-equipements-plans.sql. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
 <!-- RDZ · equipements-config · v1 · 2026-12-01 · création : paramétrage du module « Équipements de sécurité » — équipements et zones par site (table partagée sites), types d'équipements et questionnaires (ordre ↑↓, criticité), fréquences, personnes à prévenir, réglages, étiquettes QR (même moteur que rondes-gestion v6 : HERMA 9642 par défaut, décalage, page de test, planche entamée), import du parc IHEID (rdz_controle_extincteurs V17 : 244 extincteurs + couvertures anti-feu). Tables eq_* (migration-equipements.sql). Les QR contiennent application/equipements-agent.html?e=CODE (équipement) ou ?z=CODE (zone). -->
 <!DOCTYPE html>
 <html lang="fr">
@@ -167,6 +168,30 @@ label.f{display:block;font-size:12px;font-weight:700;color:#555;text-transform:u
 @media(max-width:760px){.imp-site{grid-template-columns:1fr}}
 .lab .l-type{font-size:6.5pt;font-weight:700;color:#C8102E;letter-spacing:.04em;text-transform:uppercase}
 .lab.square .l-type{font-size:5.5pt}
+/* ── Plans (étape 4) ── */
+.pl-wrap{display:grid;grid-template-columns:320px 1fr;gap:14px;align-items:start}
+@media(max-width:900px){.pl-wrap{grid-template-columns:1fr}}
+.pl-side{max-height:75vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:var(--radius-ui);padding:8px}
+.pl-el{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:13.5px;border:2px solid transparent;line-height:1.3}
+.pl-el:hover{background:#f6f6f6}
+.pl-el.sel{border-color:var(--red);background:#fff4f4}
+.pl-el.prop{flex-direction:column;background:#eef4ff;margin-bottom:4px}
+.pl-el .dot{width:14px;height:14px;border-radius:50%;flex:0 0 14px;margin-top:2px;border:2px solid #fff;box-shadow:0 0 0 1px #999}
+.pl-view{overflow:auto;max-height:75vh;background:#e4e4e4;border:1px solid var(--line);border-radius:var(--radius-ui)}
+.pl-canvas{position:relative;margin:0 auto;user-select:none;-webkit-user-select:none;touch-action:none;cursor:crosshair}
+.pl-canvas img{display:block;width:100%;height:auto;pointer-events:none}
+.mk{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.55);cursor:grab;display:grid;place-items:center;font-size:12px;line-height:1}
+.mk.sel{width:32px;height:32px;margin:-16px 0 0 -16px;animation:plpulse 1.1s infinite;z-index:2}
+.mk.prop{background:rgba(29,78,216,.12);border:3px dashed #1d4ed8;box-shadow:none;cursor:default}
+@keyframes plpulse{0%{box-shadow:0 0 0 0 rgba(215,25,32,.75)}100%{box-shadow:0 0 0 16px rgba(215,25,32,0)}}
+.zr{position:absolute;border:2px dashed var(--red);background:rgba(215,25,32,.07);pointer-events:none}
+.zr.sel{background:rgba(215,25,32,.16);border-style:solid}
+.zr.draw{border-color:#1d4ed8;background:rgba(29,78,216,.12)}
+.zr span{position:absolute;left:4px;top:2px;font-size:11px;font-weight:700;color:var(--red);background:rgba(255,255,255,.85);padding:0 4px;white-space:nowrap}
+.st-ok{background:#1b7a3d}.st-soon{background:#c79300}.st-late{background:#d71920}.st-never{background:#777}
+.pl-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:#555}
+.pl-legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.pl-legend i.prop{border:2px dashed #1d4ed8;background:transparent}
 </style>
 <style id="rdz-harmonisation">
 
@@ -248,6 +273,7 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
       <button class="pill" data-tab="els" onclick="tab('els')">🧯 Équipements</button>
       <button class="pill" data-tab="zns" onclick="tab('zns')">🗂 Zones</button>
       <button class="pill" data-tab="qr" onclick="tab('qr')">🖨 Étiquettes QR</button>
+      <button class="pill" data-tab="pln" onclick="tab('pln')">🗺 Plans</button>
     </div>
     <div id="site-msg"></div>
 
@@ -274,6 +300,9 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
     </div>
 
     <!-- Étiquettes -->
+    <!-- Plans -->
+    <div id="t-pln" class="hidden"><div id="pl-body"></div></div>
+
     <div id="t-qr" class="hidden">
       <div class="cols">
         <div class="card">
@@ -356,6 +385,7 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
 </main>
 
 <div id="print-root"></div>
+<input type="file" id="pl-file" accept="image/*,application/pdf,.pdf" style="display:none">
 
 <script>
 const SUPABASE_URL = 'https://pdewmubikmotqzbxmyeq.supabase.co';
@@ -446,7 +476,7 @@ async function openSite(id){
   site = SITES.find(s => s.id === id); if(!site) return;
   document.getElementById('site-title').textContent = '📍 ' + site.nom;
   view('v-site'); msg('site-msg', '');
-  elEdit = null; znEdit = null;
+  elEdit = null; znEdit = null; PL_KEY = null;
   document.getElementById('el-form').innerHTML = ''; document.getElementById('zn-form').innerHTML = '';
   document.getElementById('el-q').value = '';
   await loadSite();
@@ -466,8 +496,9 @@ async function loadSite(){
 }
 function tab(t){
   document.querySelectorAll('#v-site .pill').forEach(p => p.classList.toggle('on', p.dataset.tab === t));
-  ['els','zns','qr'].forEach(x => document.getElementById('t-'+x).classList.toggle('hidden', x !== t));
+  ['els','zns','qr','pln'].forEach(x => document.getElementById('t-'+x).classList.toggle('hidden', x !== t));
   if(t === 'qr') initLabels(false);
+  if(t === 'pln'){ PL_KEY = null; initPlans(); }
 }
 function batiments(){ return [...new Set(ELS.map(e => e.batiment||'').concat(ZNS.map(z => z.batiment||'')).filter(Boolean))].sort(); }
 function niveaux(){ return [...new Set(ELS.map(e => e.niveau||'').concat(ZNS.map(z => z.niveau||'')).filter(Boolean))].sort((a,b) => rangNiveau(a) - rangNiveau(b)); }
@@ -993,6 +1024,265 @@ async function saveReglages(){
   const { error } = await sb.from('eq_reglages').upsert(rows, { onConflict:'k' });
   if(error){ msg('rg-msg', 'Enregistrement impossible : ' + esc(error.message)); return; }
   msg('rg-msg', 'Réglages enregistrés.', 'ok-msg');
+}
+
+
+/* ───────────── Plans (étape 4) ─────────────
+   Un plan = une image par site + bâtiment + niveau (table eq_plans, bucket equipements-plans).
+   Positions en % de l'image : eq_elements.plan_x / plan_y, eq_zones.plan_rect {x,y,w,h}.
+   Les agents ne modifient jamais eq_elements : un déplacement constaté arrive dans le contrôle
+   (eq_controles.plan_x/plan_y, nouvel_emplacement, numero_releve) et se valide ici. */
+const PLAN_BUCKET = 'equipements-plans';
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let PL_KEYS = [], PLANS = [], DERN = [], PROPS = [], REGL_J = 7, PL_KEY = null, PL_SEL = null, PL_ZOOM = 1, PL_UP = null, PL_ERR = '';
+const ZOOMS = [1, 1.5, 2, 3, 4];
+function pkey(o){ return (o.batiment || '') + '|' + (o.niveau || ''); }
+function plabel(k){ const [b, n] = k.split('|'); return [b, n].filter(Boolean).join(' · ') || 'Sans bâtiment ni niveau'; }
+function planOf(k){ return PLANS.find(p => pkey(p) === k); }
+async function initPlans(){
+  const box = document.getElementById('pl-body');
+  box.innerHTML = '<div class="state-msg">Chargement des plans…</div>';
+  PL_ERR = '';
+  try{
+    const [p, d, r, c] = await Promise.all([
+      sb.from('eq_plans').select('*').eq('site_id', site.id),
+      sb.from('eq_dernier_controle').select('element_id,fait_at,resultat,anomalie_statut').eq('site_id', site.id).limit(5000),
+      sb.from('eq_reglages').select('*').eq('k', 'jours_alerte'),
+      sb.from('eq_controles').select('id,element_id,agent_nom,fait_at,plan_x,plan_y,nouvel_emplacement,numero_releve,deplacement_statut').eq('site_id', site.id).is('deplacement_statut', null).order('fait_at', { ascending:false }).limit(2000)
+    ]);
+    if(p.error) throw p.error; if(c.error) throw c.error;
+    PLANS = p.data || []; DERN = d.data || [];
+    REGL_J = r.data && r.data[0] && typeof r.data[0].v === 'number' ? r.data[0].v : 7;
+    /* Une seule proposition par équipement : la plus récente. */
+    const seen = new Set();
+    PROPS = (c.data || []).filter(x => (x.plan_x != null || x.nouvel_emplacement || x.numero_releve) && !seen.has(x.element_id) && seen.add(x.element_id));
+  }catch(e){
+    box.innerHTML = `<div class="err">Chargement impossible : ${esc(e.message||e)}<br>La migration « migration-equipements-plans.sql » a-t-elle été lancée ?</div>`; return;
+  }
+  if(PL_KEY) renderEditor(); else renderPlanList();
+}
+function stOf(e){
+  const d = DERN.find(x => x.element_id === e.id);
+  if(!d) return 'never';
+  if(d.resultat !== 'conforme' && d.anomalie_statut !== 'cloturee') return 'late';
+  const t = typeOf(e.type_id), freq = e.frequence_jours || (t && t.frequence_jours) || 30;
+  const due = new Date(d.fait_at).getTime() + freq * 86400000, now = Date.now();
+  if(due < now) return 'late';
+  if(due - now <= REGL_J * 86400000) return 'soon';
+  return 'ok';
+}
+const ST_LBL = { ok:'À jour', soon:'Bientôt à échéance', late:'En retard ou anomalie', never:'Jamais contrôlé' };
+function legendHtml(){ return `<div class="pl-legend">${Object.entries(ST_LBL).map(([k,v]) => `<span><i class="st-${k}"></i>${v}</span>`).join('')}<span><i class="prop"></i>Déplacement signalé par un agent</span></div>`; }
+function planKeys(){
+  const ks = new Set();
+  ELS.filter(e => e.actif).forEach(e => ks.add(pkey(e)));
+  ZNS.filter(z => z.actif && (z.batiment || z.niveau)).forEach(z => ks.add(pkey(z)));
+  PLANS.forEach(p => ks.add(pkey(p)));
+  return [...ks].sort((a,b) => { const [ba, na] = a.split('|'), [bb, nb] = b.split('|'); return ba.localeCompare(bb) || rangNiveau(na) - rangNiveau(nb); });
+}
+function renderPlanList(){
+  PL_KEY = null; PL_SEL = null;
+  const box = document.getElementById('pl-body');
+  const keys = planKeys(); PL_KEYS = keys;
+  box.innerHTML = `<p class="hint" style="margin:0 0 12px">Un plan par bâtiment et par niveau : une image (JPG, PNG) ou un PDF (sa 1<sup>re</sup> page est transformée en image). Ensuite, placez chaque équipement sur le plan et dessinez les zones.</p>
+    ${keys.length ? keys.map((k, ki) => {
+      const p = planOf(k), els = ELS.filter(e => e.actif && pkey(e) === k), placed = els.filter(e => e.plan_x != null).length;
+      const np = PROPS.filter(x => { const e = ELS.find(y => y.id === x.element_id); return e && pkey(e) === k; }).length;
+      return `<div class="row"><span class="ic">${p ? '🗺' : '⬜'}</span>
+        <div class="main"><div class="nm">${esc(plabel(k))}${p ? '' : ' <span class="badge">Pas de plan</span>'}${np ? ` <span class="badge blue">${np} déplacement(s) signalé(s)</span>` : ''}</div>
+          <div class="meta">${els.length} équipement(s)${p ? ` · <b>${placed}</b> placé(s) sur le plan` : ''}${p && p.updated_at ? ' · plan du ' + new Date(p.updated_at).toLocaleDateString('fr-CH') : ''}</div></div>
+        <div class="acts">${p ? `<button class="btn sm red" onclick="openPlanEditor(PL_KEYS[${ki}])">🗺 Ouvrir le plan</button>` : ''}
+          <button class="btn sm" onclick="pickPlanFile(PL_KEYS[${ki}])">${p ? '⬆ Remplacer' : '⬆ Ajouter le plan'}</button>
+          ${p ? `<button class="btn sm danger" onclick="deletePlan(PL_KEYS[${ki}])">Supprimer</button>` : ''}</div></div>`;
+    }).join('') : '<div class="state-msg">Aucun équipement ni zone pour ce site : créez-les d\'abord, ou ajoutez un plan ci-dessous.</div>'}
+    <div class="card" style="margin-top:14px"><h3>Plan pour un autre bâtiment / niveau</h3>
+      <div class="grid3"><div><label class="f">Bâtiment</label><input type="text" id="pl-nb" list="pl-dlb"></div><div><label class="f">Niveau</label><input type="text" id="pl-nn" list="pl-dln"></div>
+      <div style="align-self:end"><button class="btn" onclick="pickPlanFile(val('pl-nb')+'|'+val('pl-nn'))">⬆ Choisir le fichier</button></div></div>
+      <datalist id="pl-dlb">${batiments().map(b => `<option value="${esc(b)}">`).join('')}</datalist><datalist id="pl-dln">${niveaux().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <p class="hint">Le bâtiment et le niveau doivent être écrits exactement comme sur les équipements, pour qu'ils apparaissent sur ce plan.</p></div>
+    <div id="pl-msg"></div>`;
+}
+function pickPlanFile(k){ PL_UP = k; const f = document.getElementById('pl-file'); f.value = ''; f.click(); }
+function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Chargement impossible : ' + src)); document.head.appendChild(s); }); }
+async function fileToPlan(file){
+  const MAX = 3000;
+  let src, w, h;
+  if(file.type === 'application/pdf' || /\.pdf$/i.test(file.name)){
+    if(!window.pdfjsLib){ await loadScript(PDFJS + 'pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; }
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const page = await pdf.getPage(1);
+    const v1 = page.getViewport({ scale:1 }), k = Math.min(5, MAX / Math.max(v1.width, v1.height));
+    const vp = page.getViewport({ scale:k });
+    src = document.createElement('canvas'); src.width = Math.round(vp.width); src.height = Math.round(vp.height);
+    const cx = src.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, src.width, src.height);
+    await page.render({ canvasContext: cx, viewport: vp }).promise;
+    w = src.width; h = src.height;
+  } else if(/^image\//.test(file.type)){
+    src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Image illisible')); i.src = URL.createObjectURL(file); });
+    w = src.naturalWidth; h = src.naturalHeight;
+  } else throw new Error('Format non pris en charge : choisissez une image (JPG, PNG) ou un PDF.');
+  const k = Math.min(1, MAX / Math.max(w, h));
+  const cv = document.createElement('canvas'); cv.width = Math.round(w*k); cv.height = Math.round(h*k);
+  const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.88));
+  return { blob, w: cv.width, h: cv.height };
+}
+document.getElementById('pl-file').addEventListener('change', async ev => {
+  const file = ev.target.files && ev.target.files[0]; if(!file || PL_UP == null) return;
+  const [bat, niv] = PL_UP.split('|');
+  const box = document.getElementById('pl-body');
+  const keepEditor = !!PL_KEY;
+  if(!keepEditor) box.insertAdjacentHTML('afterbegin', '<div class="ok-msg" id="pl-wait">Préparation et envoi du plan… (quelques secondes pour un PDF)</div>');
+  else msg('site-msg', 'Préparation et envoi du plan…', 'ok-msg');
+  try{
+    const { blob, w, h } = await fileToPlan(file);
+    const path = `${site.id}/${Date.now().toString(36)}_${Math.random().toString(36).slice(2,7)}.jpg`;
+    const up = await sb.storage.from(PLAN_BUCKET).upload(path, blob, { contentType:'image/jpeg', upsert:true });
+    if(up.error) throw up.error;
+    const url = sb.storage.from(PLAN_BUCKET).getPublicUrl(path).data.publicUrl;
+    const row = { site_id: site.id, site_nom: site.nom, batiment: bat || '', niveau: niv || '', nom: file.name, image_url: url, largeur: w, hauteur: h, updated_at: new Date().toISOString() };
+    const r = await sb.from('eq_plans').upsert(row, { onConflict:'site_id,batiment,niveau' });
+    if(r.error) throw r.error;
+    msg('site-msg', 'Plan enregistré.', 'ok-msg');
+    PL_KEY = keepEditor ? PL_KEY : (bat || '') + '|' + (niv || '');
+    await initPlans();
+  }catch(e){
+    const wEl = document.getElementById('pl-wait'); if(wEl) wEl.remove();
+    msg('site-msg', 'Plan non enregistré : ' + esc(e.message || e) + (/bucket|not found/i.test(e.message||'') ? '<br>La migration « migration-equipements-plans.sql » a-t-elle été lancée ?' : ''));
+  }
+});
+async function deletePlan(k){
+  const p = planOf(k); if(!p) return;
+  if(!confirm(`Supprimer le plan « ${plabel(k)} » ?\nLes équipements gardent leur position : elle réapparaîtra si vous remettez un plan identique.`)) return;
+  const { error } = await sb.from('eq_plans').delete().eq('id', p.id);
+  if(error){ msg('site-msg', esc(error.message)); return; }
+  PLANS = PLANS.filter(x => x.id !== p.id); renderPlanList();
+}
+function openPlanEditor(k){ PL_KEY = k; PL_SEL = null; PL_ZOOM = 1; renderEditor(); }
+function plEls(){ return sortEls(ELS.filter(e => e.actif && pkey(e) === PL_KEY)); }
+function plZones(){ return ZNS.filter(z => z.actif && (pkey(z) === PL_KEY || (!z.batiment && !z.niveau))); }
+function plProps(){ return PROPS.filter(x => { const e = ELS.find(y => y.id === x.element_id); return e && pkey(e) === PL_KEY; }); }
+function renderEditor(){
+  const p = planOf(PL_KEY);
+  if(!p){ renderPlanList(); return; }
+  document.getElementById('pl-body').innerHTML = `
+    <div class="toolbar"><button class="back" style="margin:0" onclick="renderPlanList()">← Tous les plans</button><b style="font-size:16px">🗺 ${esc(plabel(PL_KEY))}</b><span class="grow"></span>
+      <button class="btn sm" onclick="plZoom(-1)">−</button><span id="pl-zl" style="min-width:48px;text-align:center;font-weight:700">${Math.round(PL_ZOOM*100)} %</span><button class="btn sm" onclick="plZoom(1)">＋</button>
+      <button class="btn sm" onclick="pickPlanFile(PL_KEY)">⬆ Remplacer le plan</button></div>
+    <div class="hint" id="pl-hint" style="margin:0 0 8px"></div>
+    <div class="pl-wrap"><div class="pl-side" id="pl-side"></div>
+      <div class="pl-view" id="pl-view"><div class="pl-canvas" id="pl-canvas" style="width:${PL_ZOOM*100}%"><img src="${esc(p.image_url)}" alt="Plan ${esc(plabel(PL_KEY))}" draggable="false"><div id="pl-layer"></div></div></div></div>
+    ${legendHtml()}`;
+  bindCanvas(); renderSide(); renderMarks();
+}
+function plZoom(d){
+  const i = Math.max(0, Math.min(ZOOMS.length-1, ZOOMS.indexOf(PL_ZOOM) + d)); PL_ZOOM = ZOOMS[i];
+  document.getElementById('pl-canvas').style.width = (PL_ZOOM*100) + '%'; document.getElementById('pl-zl').textContent = Math.round(PL_ZOOM*100) + ' %';
+}
+function hint(){
+  const h = document.getElementById('pl-hint'); if(!h) return;
+  if(PL_SEL && PL_SEL.startsWith('z:')){ const z = ZNS.find(x => x.id === PL_SEL.slice(2)); h.innerHTML = `<b>Zone « ${esc(z ? z.nom : '')} » :</b> tracez son rectangle sur le plan (maintenir le clic et glisser).`; }
+  else if(PL_SEL && PL_SEL.startsWith('p:')) h.innerHTML = '<b>Déplacement signalé :</b> le point en pointillé bleu montre la position indiquée par l\'agent. Acceptez ou ignorez dans la liste.';
+  else if(PL_SEL){ const e = ELS.find(x => x.id === PL_SEL); h.innerHTML = `<b>${esc(e ? typeLabel(e) + ' — ' + (e.emplacement||'') : '')} :</b> cliquez à son emplacement sur le plan.${e && e.plan_x != null ? ' Vous pouvez aussi faire glisser son point.' : ''}`; }
+  else h.innerHTML = 'Cliquez sur un équipement dans la liste, puis à son emplacement sur le plan. Les points déjà placés se déplacent en les faisant glisser.';
+}
+function renderSide(){
+  const els = plEls(), todo = els.filter(e => e.plan_x == null), done = els.filter(e => e.plan_x != null), props = plProps(), zones = plZones();
+  const elRow = e => `<div class="pl-el ${PL_SEL === e.id ? 'sel' : ''}" onclick="plSelect('${e.id}')"><span class="dot st-${stOf(e)}"></span><span style="flex:1;min-width:0">${typeIcon(e)} ${esc(e.emplacement || typeLabel(e))}<br><span class="hint" style="margin:0">${esc(typeLabel(e))}${e.numero ? ' · N° ' + esc(e.numero) : ''}</span></span>${PL_SEL === e.id && e.plan_x != null ? `<button class="btn sm" onclick="event.stopPropagation();unplace('${e.id}')">Retirer</button>` : ''}</div>`;
+  document.getElementById('pl-side').innerHTML = `
+    ${props.length ? `<div class="col-h" style="margin-top:4px">Déplacements signalés (${props.length})</div>${props.map(x => { const e = ELS.find(y => y.id === x.element_id);
+      return `<div class="pl-el prop ${PL_SEL === 'p:' + x.id ? 'sel' : ''}" onclick="plSelect('p:${x.id}')"><span style="flex:1;min-width:0"><b>${esc(e.emplacement || typeLabel(e))}</b><br><span class="hint" style="margin:0">${esc(x.agent_nom||'')} · ${new Date(x.fait_at).toLocaleDateString('fr-CH')}${x.plan_x != null ? ' · nouvelle position sur le plan' : ''}${x.nouvel_emplacement ? '<br>« ' + esc(x.nouvel_emplacement) + ' »' : ''}${x.numero_releve ? '<br>N° gravé : ' + esc(x.numero_releve) : ''}</span>
+        <span style="display:flex;gap:4px;margin-top:6px"><button class="btn sm red" onclick="event.stopPropagation();acceptProp('${x.id}')">Accepter</button><button class="btn sm" onclick="event.stopPropagation();ignoreProp('${x.id}')">Ignorer</button></span></span></div>`; }).join('')}` : ''}
+    <div class="col-h" style="margin-top:8px">À placer (${todo.length})</div>${todo.map(elRow).join('') || '<div class="hint" style="margin:0 0 6px">Tous les équipements sont placés ✓</div>'}
+    <div class="col-h" style="margin-top:12px">Placés (${done.length})</div>${done.map(elRow).join('') || '<div class="hint" style="margin:0 0 6px">Aucun pour l\'instant.</div>'}
+    <div class="col-h" style="margin-top:12px">Zones (${zones.length})</div>${zones.map(z => `<div class="pl-el ${PL_SEL === 'z:' + z.id ? 'sel' : ''}" onclick="plSelect('z:${z.id}')"><span style="flex:1">🗂 ${esc(z.nom)}${z.plan_rect ? '' : ' <span class="badge">Pas tracée</span>'}</span>${PL_SEL === 'z:' + z.id && z.plan_rect ? `<button class="btn sm" onclick="event.stopPropagation();clearRect('${z.id}')">Effacer</button>` : ''}</div>`).join('') || '<div class="hint" style="margin:0">Aucune zone (onglet « Zones »).</div>'}`;
+  hint();
+}
+function plSelect(id){ PL_SEL = PL_SEL === id ? null : id; renderSide(); renderMarks();
+  const m = document.querySelector('#pl-layer .mk.sel'); if(m) m.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'smooth' }); }
+function renderMarks(){
+  const layer = document.getElementById('pl-layer'); if(!layer) return;
+  const zones = plZones().filter(z => z.plan_rect);
+  const els = plEls().filter(e => e.plan_x != null);
+  const props = plProps().filter(x => x.plan_x != null);
+  layer.innerHTML = zones.map(z => { const r = z.plan_rect; return `<div class="zr ${PL_SEL === 'z:' + z.id ? 'sel' : ''}" style="left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%"><span>${esc(z.nom)}</span></div>`; }).join('')
+    + props.map(x => `<div class="mk prop ${PL_SEL === 'p:' + x.id ? 'sel' : ''}" style="left:${x.plan_x}%;top:${x.plan_y}%" title="Position signalée par ${esc(x.agent_nom||'')}"></div>`).join('')
+    + els.map(e => `<div class="mk st-${stOf(e)} ${PL_SEL === e.id ? 'sel' : ''}" data-id="${e.id}" style="left:${e.plan_x}%;top:${e.plan_y}%" title="${esc(typeLabel(e) + ' — ' + (e.emplacement||'') + ' (' + ST_LBL[stOf(e)] + ')')}">${typeIcon(e)}</div>`).join('')
+    + '<div class="zr draw hidden" id="pl-draw"></div>';
+}
+function pct(ev){
+  const r = document.getElementById('pl-canvas').getBoundingClientRect();
+  return { x: Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100)), y: Math.max(0, Math.min(100, (ev.clientY - r.top) / r.height * 100)) };
+}
+function round2(v){ return Math.round(v * 100) / 100; }
+function bindCanvas(){
+  const cv = document.getElementById('pl-canvas');
+  let drag = null;
+  cv.addEventListener('pointerdown', ev => {
+    if(ev.button !== 0) return;
+    const mk = ev.target.closest('.mk[data-id]');
+    const p = pct(ev);
+    if(mk){ drag = { kind:'mk', id: mk.dataset.id, el: mk, x0: ev.clientX, y0: ev.clientY, moved:false }; cv.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if(PL_SEL && PL_SEL.startsWith('z:')){ drag = { kind:'rect', x: p.x, y: p.y }; cv.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if(PL_SEL && !PL_SEL.includes(':')){ placeAt(PL_SEL, p.x, p.y); }
+  });
+  cv.addEventListener('pointermove', ev => {
+    if(!drag) return;
+    const p = pct(ev);
+    if(drag.kind === 'mk'){ if(Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) > 3) drag.moved = true; if(drag.moved){ drag.el.style.left = p.x + '%'; drag.el.style.top = p.y + '%'; } }
+    else { const d = document.getElementById('pl-draw'); d.classList.remove('hidden'); Object.assign(d.style, { left: Math.min(p.x, drag.x) + '%', top: Math.min(p.y, drag.y) + '%', width: Math.abs(p.x - drag.x) + '%', height: Math.abs(p.y - drag.y) + '%' }); }
+  });
+  cv.addEventListener('pointerup', async ev => {
+    if(!drag) return;
+    const d0 = drag; drag = null; const p = pct(ev);
+    if(d0.kind === 'mk'){ if(d0.moved) await placeAt(d0.id, p.x, p.y, true); else plSelect(d0.id); return; }
+    const r = { x: round2(Math.min(p.x, d0.x)), y: round2(Math.min(p.y, d0.y)), w: round2(Math.abs(p.x - d0.x)), h: round2(Math.abs(p.y - d0.y)) };
+    if(r.w < 0.5 || r.h < 0.5){ renderMarks(); return; }
+    const zid = PL_SEL.slice(2);
+    const { error } = await sb.from('eq_zones').update({ plan_rect: r }).eq('id', zid);
+    if(error){ msg('site-msg', 'Zone non enregistrée : ' + esc(error.message)); renderMarks(); return; }
+    const z = ZNS.find(x => x.id === zid); if(z) z.plan_rect = r;
+    renderSide(); renderMarks();
+  });
+}
+async function placeAt(id, x, y, keepSel){
+  const e = ELS.find(v => v.id === id); if(!e) return;
+  const wasNew = e.plan_x == null;
+  const { error } = await sb.from('eq_elements').update({ plan_x: round2(x), plan_y: round2(y), updated_at: new Date().toISOString() }).eq('id', id);
+  if(error){ msg('site-msg', 'Position non enregistrée : ' + esc(error.message)); renderMarks(); return; }
+  e.plan_x = round2(x); e.plan_y = round2(y);
+  /* Enchaînement rapide : après avoir placé un nouvel équipement, on sélectionne le suivant à placer. */
+  if(wasNew && !keepSel){ const next = plEls().find(v => v.plan_x == null); PL_SEL = next ? next.id : null; }
+  renderSide(); renderMarks();
+}
+async function unplace(id){
+  const e = ELS.find(v => v.id === id); if(!e) return;
+  const { error } = await sb.from('eq_elements').update({ plan_x: null, plan_y: null, updated_at: new Date().toISOString() }).eq('id', id);
+  if(error){ msg('site-msg', esc(error.message)); return; }
+  e.plan_x = null; e.plan_y = null; renderSide(); renderMarks();
+}
+async function clearRect(zid){
+  const { error } = await sb.from('eq_zones').update({ plan_rect: null }).eq('id', zid);
+  if(error){ msg('site-msg', esc(error.message)); return; }
+  const z = ZNS.find(x => x.id === zid); if(z) z.plan_rect = null; renderSide(); renderMarks();
+}
+async function acceptProp(cid){
+  const x = PROPS.find(v => v.id === cid); if(!x) return;
+  const e = ELS.find(v => v.id === x.element_id); if(!e) return;
+  const patch = { updated_at: new Date().toISOString() };
+  if(x.plan_x != null){ patch.plan_x = x.plan_x; patch.plan_y = x.plan_y; }
+  if(x.nouvel_emplacement && confirm(`Remplacer l'emplacement « ${e.emplacement||''} » par « ${x.nouvel_emplacement} » ?`)) patch.emplacement = x.nouvel_emplacement;
+  if(x.numero_releve && confirm(`Remplacer le n° « ${e.numero||'—'} » par le n° gravé relevé « ${x.numero_releve} » ?`)){ patch.numero = x.numero_releve; if(/N° provisoire/.test(e.infos||'')) patch.infos = null; }
+  const a = await sb.from('eq_elements').update(patch).eq('id', e.id);
+  if(a.error){ msg('site-msg', esc(a.error.message)); return; }
+  const b = await sb.from('eq_controles').update({ deplacement_statut:'accepte' }).eq('id', cid);
+  if(b.error){ msg('site-msg', esc(b.error.message)); return; }
+  Object.assign(e, patch); PROPS = PROPS.filter(v => v.id !== cid); PL_SEL = null; renderSide(); renderMarks(); renderEls();
+}
+async function ignoreProp(cid){
+  const { error } = await sb.from('eq_controles').update({ deplacement_statut:'ignore' }).eq('id', cid);
+  if(error){ msg('site-msg', esc(error.message)); return; }
+  PROPS = PROPS.filter(v => v.id !== cid); PL_SEL = null; renderSide(); renderMarks();
 }
 
 /* ───────────── Import du parc IHEID ───────────── */
