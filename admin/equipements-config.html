@@ -1,3 +1,5 @@
+<!-- RDZ · equipements-config · v5 · 2026-12-01 · « 📜 Reprendre l'historique des contrôles » dans Import du parc IHEID : lit la sauvegarde JSON de l'ancienne application (rapports clôturés → eq_controles, id stables iheid_…, sans doublon ; appareils ajoutés à la main créés ; anomalies clôturées si un contrôle conforme a suivi ; photos reprises). -->
+<!-- RDZ · equipements-config · v4 · 2026-12-01 · « Nouveaux équipements signalés » par les agents (eq_signalements) dans « 🔔 Modifications à valider » : photos, fiche pré-remplie « Créer l'équipement » (code QR + position sur le plan reprise) puis impression de l'étiquette, ou « Ignorer » ; compteurs incluant ces signalements ; points orange « ＋ » dans l'éditeur de plan. Nécessite migration-equipements-signalements.sql (sans elle, la page fonctionne comme la v3). Type « Déclencheur manuel » ajouté par la migration. -->
 <!-- RDZ · equipements-config · v3 · 2026-12-01 · rubrique « 🔔 Modifications à valider » (déplacements, nouveaux emplacements, n° gravés signalés par les agents, tous sites) avec compteur sur l'accueil et sur chaque site ; Accepter / Ignorer clôt aussi les signalements plus anciens du même équipement. Option B validée par Laurent : un déplacement n'est pas une anomalie (pas de main courante). -->
 <!-- RDZ · equipements-config · v2 · 2026-12-01 · onglet « 🗺 Plans » par site : un plan par bâtiment + niveau (image JPG/PNG ou 1re page d'un PDF, bucket equipements-plans, table eq_plans), placement des équipements (clic puis clic, points déplaçables, enchaînement automatique sur le suivant à placer), zones tracées en rectangle, couleur des points = état du dernier contrôle, validation des déplacements / n° gravés signalés par les agents. Nécessite migration-equipements-plans.sql. En-têtes et bloc rdz-harmonisation de Laurent conservés tels quels. -->
 <!-- RDZ · equipements-config · v1 · 2026-12-01 · création : paramétrage du module « Équipements de sécurité » — équipements et zones par site (table partagée sites), types d'équipements et questionnaires (ordre ↑↓, criticité), fréquences, personnes à prévenir, réglages, étiquettes QR (même moteur que rondes-gestion v6 : HERMA 9642 par défaut, décalage, page de test, planche entamée), import du parc IHEID (rdz_controle_extincteurs V17 : 244 extincteurs + couvertures anti-feu). Tables eq_* (migration-equipements.sql). Les QR contiennent application/equipements-agent.html?e=CODE (équipement) ou ?z=CODE (zone). -->
@@ -169,6 +171,10 @@ label.f{display:block;font-size:12px;font-weight:700;color:#555;text-transform:u
 @media(max-width:760px){.imp-site{grid-template-columns:1fr}}
 .lab .l-type{font-size:6.5pt;font-weight:700;color:#C8102E;letter-spacing:.04em;text-transform:uppercase}
 .lab.square .l-type{font-size:5.5pt}
+.mod-sec{font-size:16px;margin:18px 0 4px}
+.sig-ph{display:flex;gap:6px;margin-top:8px}.sig-ph img{width:110px;height:82px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.mk.sig{background:rgba(199,147,0,.18);border:3px dashed #c79300;box-shadow:none;cursor:default;color:#8a6100;font-weight:700}
+.pl-legend i.sig{border:2px dashed #c79300;background:transparent}
 .info-msg{background:#eef4ff;border:1px solid #c3d4f5;color:#1d3a8a;padding:10px 12px;border-radius:var(--radius-ui);margin-bottom:12px}
 /* ── Plans (étape 4) ── */
 .pl-wrap{display:grid;grid-template-columns:320px 1fr;gap:14px;align-items:start}
@@ -249,7 +255,8 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
     <h2>Équipements de sécurité</h2>
     <p class="lead">Créez les équipements de chaque site, réglez les questionnaires et les fréquences de contrôle, puis imprimez les étiquettes QR. Les agents font le contrôle avec l'application « Équipements de sécurité ».</p>
     <div class="groups">
-      <button class="group-btn" onclick="goModifs()"><span class="ic">🔔</span><span><div class="t">Modifications à valider <span class="badge" id="mod-count" style="display:none;background:#e6efff;color:#1d4ed8"></span></div><div class="d">Équipements déplacés, nouveaux emplacements et n° gravés signalés par les agents pendant leurs contrôles.</div></span></button>
+      <button class="group-btn" onclick="goModifs()"><span class="ic">🔔</span><span><div class="t">Modifications à valider <span class="badge" id="mod-count" style="display:none;background:#e6efff;color:#1d4ed8"></span></div><div class="d">Nouveaux équipements, déplacements, nouveaux emplacements et n° gravés signalés par les agents pendant leurs rondes.</div></span></button>
+      <a class="group-btn" href="../direction/supervision-equipements.html" style="text-decoration:none"><span class="ic">📊</span><span><div class="t">Supervision et rapports</div><div class="d">Contrôles d'une date, état des lieux, anomalies (clôture), révisions, historique — rapports PDF.</div></span></a>
       <button class="group-btn" onclick="goSites()"><span class="ic">🧯</span><span><div class="t">Équipements d'un site</div><div class="d">Équipements, zones et étiquettes QR, site par site.</div></span></button>
       <button class="group-btn" onclick="goTypes()"><span class="ic">📋</span><span><div class="t">Types et questionnaires</div><div class="d">Extincteur, porte coupe-feu… : questions posées à l'agent, gravité d'un « Non », fréquence de contrôle.</div></span></button>
       <button class="group-btn" onclick="goContacts()"><span class="ic">🔔</span><span><div class="t">Personnes à prévenir</div><div class="d">Qui l'agent peut alerter en un clic (mail ou WhatsApp) quand il trouve une anomalie.</div></span></button>
@@ -382,7 +389,7 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
   <section id="v-modifs" class="hidden">
     <button class="back" onclick="goHome()">← Toutes les rubriques</button>
     <h2>Modifications à valider</h2>
-    <p class="lead">Ce que les agents ont constaté pendant leurs contrôles : équipement déplacé (nouvelle position sur le plan), nouvel emplacement, n° gravé relevé. Rien ne change tant que vous n'avez pas cliqué « Accepter ». Ce ne sont pas des anomalies : aucun rapport main courante n'est créé.</p>
+    <p class="lead">Ce que les agents ont constaté pendant leurs rondes : équipement non répertorié (à créer), équipement déplacé (nouvelle position sur le plan), nouvel emplacement, n° gravé relevé. Rien ne change tant que vous n'avez pas cliqué « Accepter ». Ce ne sont pas des anomalies : aucun rapport main courante n'est créé.</p>
     <div id="mod-msg"></div>
     <div id="mod-list"></div>
   </section>
@@ -393,6 +400,15 @@ input[type=text],input[type=search],input[type=number],textarea,select{min-heigh
     <p class="lead">Reprend la liste des extincteurs de l'ancienne application « Contrôle des extincteurs » (V17). Chaque extincteur devient un équipement, et chaque couverture anti-feu un équipement séparé au même emplacement. Les appareils des chambres MDE restent « hors ronde », comme avant.<br>Associez chaque site IHEID à un site de votre liste, puis importez. <b>Un nouvel import ne crée jamais de doublon et ne touche pas aux équipements déjà modifiés.</b></p>
     <div id="im-msg"></div>
     <div id="im-list"><div class="state-msg">Chargement…</div></div>
+    <div class="card" style="margin-top:18px">
+      <h3>📜 Reprendre l'historique des contrôles</h3>
+      <p class="hint" style="margin-top:0">Dans l'ancienne application « Contrôle des extincteurs », sur chaque téléphone ou tablette utilisé : espace Admin → Données → <b>Exporter</b> (fichier « RDZ_extincteurs_sauvegarde_….json »). Choisissez ce fichier ici. Les rapports clôturés sont repris comme contrôles (date, heure, agent, réponses, constats, photos). Les sites doivent être associés ci-dessus et le parc importé. Plusieurs fichiers (plusieurs appareils) peuvent être repris l'un après l'autre : aucun doublon.</p>
+      <input type="file" id="hi-file" accept=".json,application/json" style="margin:6px 0">
+      <label class="chk"><input type="checkbox" id="hi-ph" checked> Reprendre aussi les photos</label>
+      <label class="chk"><input type="checkbox" id="hi-close"> Considérer toutes les anomalies reprises comme traitées (sinon : clôturées seulement si un contrôle conforme a suivi)</label>
+      <div class="toolbar" style="margin-top:12px"><button class="btn" onclick="analyseHistory()">🔍 Analyser le fichier</button></div>
+      <div id="hi-res"></div>
+    </div>
   </section>
 </main>
 
@@ -1049,7 +1065,7 @@ async function saveReglages(){
    (eq_controles.plan_x/plan_y, nouvel_emplacement, numero_releve) et se valide ici. */
 const PLAN_BUCKET = 'equipements-plans';
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-let PL_KEYS = [], PLANS = [], DERN = [], PROPS = [], REGL_J = 7, PL_KEY = null, PL_SEL = null, PL_ZOOM = 1, PL_UP = null, PL_ERR = '';
+let PL_SIGS = [], PL_KEYS = [], PLANS = [], DERN = [], PROPS = [], REGL_J = 7, PL_KEY = null, PL_SEL = null, PL_ZOOM = 1, PL_UP = null, PL_ERR = '';
 const ZOOMS = [1, 1.5, 2, 3, 4];
 function pkey(o){ return (o.batiment || '') + '|' + (o.niveau || ''); }
 function plabel(k){ const [b, n] = k.split('|'); return [b, n].filter(Boolean).join(' · ') || 'Sans bâtiment ni niveau'; }
@@ -1066,6 +1082,7 @@ async function initPlans(){
       sb.from('eq_controles').select('id,element_id,agent_nom,fait_at,plan_x,plan_y,nouvel_emplacement,numero_releve,deplacement_statut').eq('site_id', site.id).is('deplacement_statut', null).order('fait_at', { ascending:false }).limit(2000)
     ]);
     if(p.error) throw p.error; if(c.error) throw c.error;
+    { const sg = await sb.from('eq_signalements').select('*').eq('site_id', site.id).is('statut', null); PL_SIGS = sg.error ? [] : (sg.data || []); }
     PLANS = p.data || []; DERN = d.data || [];
     REGL_J = r.data && r.data[0] && typeof r.data[0].v === 'number' ? r.data[0].v : 7;
     /* Une seule proposition par équipement : la plus récente. */
@@ -1087,7 +1104,7 @@ function stOf(e){
   return 'ok';
 }
 const ST_LBL = { ok:'À jour', soon:'Bientôt à échéance', late:'En retard ou anomalie', never:'Jamais contrôlé' };
-function legendHtml(){ return `<div class="pl-legend">${Object.entries(ST_LBL).map(([k,v]) => `<span><i class="st-${k}"></i>${v}</span>`).join('')}<span><i class="prop"></i>Déplacement signalé par un agent</span></div>`; }
+function legendHtml(){ return `<div class="pl-legend">${Object.entries(ST_LBL).map(([k,v]) => `<span><i class="st-${k}"></i>${v}</span>`).join('')}<span><i class="prop"></i>Déplacement signalé par un agent</span><span><i class="sig"></i>Nouvel équipement signalé</span></div>`; }
 function planKeys(){
   const ks = new Set();
   ELS.filter(e => e.actif).forEach(e => ks.add(pkey(e)));
@@ -1176,6 +1193,7 @@ async function deletePlan(k){
 function openPlanEditor(k){ PL_KEY = k; PL_SEL = null; PL_ZOOM = 1; renderEditor(); }
 function plEls(){ return sortEls(ELS.filter(e => e.actif && pkey(e) === PL_KEY)); }
 function plZones(){ return ZNS.filter(z => z.actif && (pkey(z) === PL_KEY || (!z.batiment && !z.niveau))); }
+function plSigs(){ return PL_SIGS.filter(x => pkey(x) === PL_KEY); }
 function plProps(){ return PROPS.filter(x => { const e = ELS.find(y => y.id === x.element_id); return e && pkey(e) === PL_KEY; }); }
 function renderEditor(){
   const p = planOf(PL_KEY);
@@ -1208,6 +1226,7 @@ function renderSide(){
     ${props.length ? `<div class="col-h" style="margin-top:4px">Déplacements signalés (${props.length})</div>${props.map(x => { const e = ELS.find(y => y.id === x.element_id);
       return `<div class="pl-el prop ${PL_SEL === 'p:' + x.id ? 'sel' : ''}" onclick="plSelect('p:${x.id}')"><span style="flex:1;min-width:0"><b>${esc(e.emplacement || typeLabel(e))}</b><br><span class="hint" style="margin:0">${esc(x.agent_nom||'')} · ${new Date(x.fait_at).toLocaleDateString('fr-CH')}${x.plan_x != null ? ' · nouvelle position sur le plan' : ''}${x.nouvel_emplacement ? '<br>« ' + esc(x.nouvel_emplacement) + ' »' : ''}${x.numero_releve ? '<br>N° gravé : ' + esc(x.numero_releve) : ''}</span>
         <span style="display:flex;gap:4px;margin-top:6px"><button class="btn sm red" onclick="event.stopPropagation();acceptProp('${x.id}')">Accepter</button><button class="btn sm" onclick="event.stopPropagation();ignoreProp('${x.id}')">Ignorer</button></span></span></div>`; }).join('')}` : ''}
+    ${plSigs().length ? `<div class="col-h" style="margin-top:4px">Nouveaux équipements signalés (${plSigs().length})</div>${plSigs().map(x => `<div class="pl-el prop" style="background:#fff6e0"><span><b>${esc(x.type_nom||'')} — ${esc(x.emplacement||'')}</b><br><span class="hint" style="margin:0">${esc(x.agent_nom||'')} · ${new Date(x.signale_at).toLocaleDateString('fr-CH')}${x.plan_x != null ? ' · point orange sur le plan' : ''}</span></span><button class="btn sm" style="margin-top:6px" onclick="goModifs()">Traiter</button></div>`).join('')}` : ''}
     <div class="col-h" style="margin-top:8px">À placer (${todo.length})</div>${todo.map(elRow).join('') || '<div class="hint" style="margin:0 0 6px">Tous les équipements sont placés ✓</div>'}
     <div class="col-h" style="margin-top:12px">Placés (${done.length})</div>${done.map(elRow).join('') || '<div class="hint" style="margin:0 0 6px">Aucun pour l\'instant.</div>'}
     <div class="col-h" style="margin-top:12px">Zones (${zones.length})</div>${zones.map(z => `<div class="pl-el ${PL_SEL === 'z:' + z.id ? 'sel' : ''}" onclick="plSelect('z:${z.id}')"><span style="flex:1">🗂 ${esc(z.nom)}${z.plan_rect ? '' : ' <span class="badge">Pas tracée</span>'}</span>${PL_SEL === 'z:' + z.id && z.plan_rect ? `<button class="btn sm" onclick="event.stopPropagation();clearRect('${z.id}')">Effacer</button>` : ''}</div>`).join('') || '<div class="hint" style="margin:0">Aucune zone (onglet « Zones »).</div>'}`;
@@ -1221,6 +1240,7 @@ function renderMarks(){
   const els = plEls().filter(e => e.plan_x != null);
   const props = plProps().filter(x => x.plan_x != null);
   layer.innerHTML = zones.map(z => { const r = z.plan_rect; return `<div class="zr ${PL_SEL === 'z:' + z.id ? 'sel' : ''}" style="left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%"><span>${esc(z.nom)}</span></div>`; }).join('')
+    + plSigs().filter(x => x.plan_x != null).map(x => `<div class="mk sig" style="left:${x.plan_x}%;top:${x.plan_y}%" title="Nouvel équipement signalé : ${esc((x.type_nom||'') + ' — ' + (x.emplacement||''))}">＋</div>`).join('')
     + props.map(x => `<div class="mk prop ${PL_SEL === 'p:' + x.id ? 'sel' : ''}" style="left:${x.plan_x}%;top:${x.plan_y}%" title="Position signalée par ${esc(x.agent_nom||'')}"></div>`).join('')
     + els.map(e => `<div class="mk st-${stOf(e)} ${PL_SEL === e.id ? 'sel' : ''}" data-id="${e.id}" style="left:${e.plan_x}%;top:${e.plan_y}%" title="${esc(typeLabel(e) + ' — ' + (e.emplacement||'') + ' (' + ST_LBL[stOf(e)] + ')')}">${typeIcon(e)}</div>`).join('')
     + '<div class="zr draw hidden" id="pl-draw"></div>';
@@ -1305,9 +1325,10 @@ async function loadModifs(){
   MODIFS = (data || []).filter(x => isModif(x) && !seen.has(x.element_id) && seen.add(x.element_id));
   return MODIFS;
 }
-function modifCount(siteId){ return MODIFS.filter(x => !siteId || String(x.site_id) === String(siteId)).length; }
+function modifCount(siteId){ return MODIFS.filter(x => !siteId || String(x.site_id) === String(siteId)).length + sigCount(siteId); }
 async function refreshModifBadges(){
   try{ await loadModifs(); }catch(e){ MODIFS = []; }   // table pas encore migrée : pas de badge
+  await loadSigs();
   const n = modifCount();
   const b = document.getElementById('mod-count'); if(b){ b.textContent = n || ''; b.style.display = n ? '' : 'none'; }
 }
@@ -1336,7 +1357,7 @@ async function goModifs(){
   const box = document.getElementById('mod-list');
   box.innerHTML = '<div class="state-msg">Chargement…</div>';
   try{
-    await loadModifs();
+    await loadModifs(); await loadSigs();
     if(!TYPES.length) await loadTypes();
     const ids = [...new Set(MODIFS.map(x => x.element_id))];
     MODIF_ELS = new Map();
@@ -1354,9 +1375,12 @@ let MODIF_PLANS = [];
 function renderModifs(){
   const box = document.getElementById('mod-list');
   const list = MODIFS.filter(x => MODIF_ELS.has(x.element_id));
-  if(!list.length){ box.innerHTML = '<div class="state-msg">Aucune modification à valider ✓</div>'; return; }
-  const sites = [...new Set(list.map(x => x.site_nom || 'Site'))].sort();
-  box.innerHTML = sites.map(sn => `<div class="grp-h">📍 ${esc(sn)}</div>` + list.filter(x => (x.site_nom || 'Site') === sn).map(x => {
+  if(!list.length && !SIGS.length){ box.innerHTML = '<div class="state-msg">Aucune modification à valider ✓</div>'; return; }
+  const bySite = (arr, fn) => [...new Set(arr.map(x => x.site_nom || 'Site'))].sort().map(sn => `<div class="grp-h">📍 ${esc(sn)}</div>` + arr.filter(x => (x.site_nom || 'Site') === sn).map(fn).join('')).join('');
+  box.innerHTML = (SIGS.length ? `<h3 class="mod-sec">🆕 Nouveaux équipements signalés (${SIGS.length})</h3>` + bySite(SIGS, sigHtml) : '')
+    + (list.length ? `<h3 class="mod-sec">✏️ Déplacements et corrections (${list.length})</h3>` + bySite(list, modifHtml) : '');
+}
+function modifHtml(x){
     const e = MODIF_ELS.get(x.element_id);
     const hasPlan = x.plan_x != null && MODIF_PLANS.some(p => String(p.site_id) === String(e.site_id) && (p.batiment||'') === (e.batiment||'') && (p.niveau||'') === (e.niveau||''));
     const lines = [];
@@ -1368,8 +1392,79 @@ function renderModifs(){
         <div class="meta">${esc(lieu(e))} · signalé par ${esc(x.agent_nom || '—')} le ${new Date(x.fait_at).toLocaleDateString('fr-CH')} à ${new Date(x.fait_at).toLocaleTimeString('fr-CH', { hour:'2-digit', minute:'2-digit' })}<br>${lines.join('<br>')}</div></div>
       <div class="acts">${hasPlan ? `<button class="btn sm" onclick="showModifOnPlan('${x.id}')">🗺 Voir sur le plan</button>` : ''}
         <button class="btn sm red" onclick="decideModif('${x.id}','accepte')">Accepter</button><button class="btn sm" onclick="decideModif('${x.id}','ignore')">Ignorer</button></div></div>`;
-  }).join('')).join('');
 }
+
+/* ───────────── Nouveaux équipements signalés par les agents ─────────────
+   eq_signalements (statut null = à traiter) → « Créer l'équipement » (eq_elements + code QR)
+   ou « Ignorer ». Table absente avant migration-equipements-signalements.sql : on l'ignore. */
+let SIGS = [], sigEdit = null;
+async function loadSigs(){
+  const { data, error } = await sb.from('eq_signalements').select('*').is('statut', null).order('signale_at', { ascending:false }).limit(2000);
+  if(error){ SIGS = []; return SIGS; }
+  SIGS = data || []; return SIGS;
+}
+function sigCount(siteId){ return SIGS.filter(x => !siteId || String(x.site_id) === String(siteId)).length; }
+function sigHtml(x){
+  const t = TYPES.find(v => v.id === x.type_id);
+  const ph = [x.photo_url, x.photo2_url].filter(Boolean);
+  return `<div class="row" style="align-items:flex-start"><span class="ic">${esc(t ? (t.icone||'🧯') : '❔')}</span>
+    <div class="main"><div class="nm">${esc(x.type_nom || (t && t.nom) || 'Type ?')} — ${esc(x.emplacement || '')} <span class="badge warn">Nouveau</span></div>
+      <div class="meta">${esc([x.batiment, x.niveau].filter(Boolean).join(' · ') || 'Bâtiment / niveau non précisés')} · signalé par ${esc(x.agent_nom || '—')} le ${new Date(x.signale_at).toLocaleDateString('fr-CH')} à ${new Date(x.signale_at).toLocaleTimeString('fr-CH', { hour:'2-digit', minute:'2-digit' })}
+        ${x.numero ? '<br>🔢 N° gravé : <b>' + esc(x.numero) + '</b>' : ''}${x.plan_x != null ? '<br>🗺 Position indiquée sur le plan' : ''}${x.remarque ? '<br>📌 ' + esc(x.remarque) : ''}</div>
+      ${ph.length ? `<div class="sig-ph">${ph.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Photo"></a>`).join('')}</div>` : ''}
+      <div id="sigf-${esc(x.id)}"></div></div>
+    <div class="acts"><button class="btn sm red" onclick="editSig('${esc(x.id)}')">Créer l'équipement</button><button class="btn sm" onclick="ignoreSig('${esc(x.id)}')">Ignorer</button></div></div>`;
+}
+function editSig(id){
+  const x = SIGS.find(v => v.id === id); if(!x) return;
+  sigEdit = x;
+  document.querySelectorAll('[id^="sigf-"]').forEach(d => d.innerHTML = '');
+  const box = document.getElementById('sigf-' + id); if(!box) return;
+  box.innerHTML = `<div class="card" style="margin-top:10px">
+    <h3>Créer l'équipement</h3>
+    <div class="grid3">
+      <div><label class="f">Type *</label><select id="sf-type">${TYPES.filter(t => t.actif || t.id === x.type_id).map(t => `<option value="${t.id}" ${t.id === x.type_id ? 'selected' : ''}>${esc(t.icone||'')} ${esc(t.nom)}</option>`).join('')}</select></div>
+      <div><label class="f">Bâtiment</label><input type="text" id="sf-bat" value="${esc(x.batiment||'')}"></div>
+      <div><label class="f">Niveau</label><input type="text" id="sf-niv" value="${esc(x.niveau||'')}"></div>
+    </div>
+    <label class="f">Emplacement *</label><input type="text" id="sf-emp" value="${esc(x.emplacement||'')}">
+    <div class="grid3">
+      <div><label class="f">N° de l'appareil</label><input type="text" id="sf-num" value="${esc(x.numero||'')}"></div>
+      <div><label class="f">Modèle</label><input type="text" id="sf-mod" value="${esc(x.modele||'')}"></div>
+      <div><label class="f">Remarque pour l'agent</label><input type="text" id="sf-inf" value=""></div>
+    </div>
+    <p class="hint">Vérifiez que le bâtiment et le niveau sont écrits comme pour les autres équipements du site (sinon il n'apparaîtra pas sur le bon plan).${x.plan_x != null ? ' La position indiquée par l\'agent sur le plan sera reprise.' : ''}</p>
+    <div class="toolbar" style="margin-top:10px"><button class="btn red" onclick="createFromSig()">Créer</button><button class="btn" onclick="document.getElementById('sigf-${esc(x.id)}').innerHTML=''">Annuler</button></div>
+  </div>`;
+}
+async function createFromSig(){
+  const x = sigEdit; if(!x) return;
+  const emp = val('sf-emp'); if(!emp){ alert('Indiquez l\'emplacement.'); return; }
+  const row = { type_id: val('sf-type') || null, site_id: String(x.site_id), site_nom: x.site_nom, batiment: val('sf-bat'), niveau: val('sf-niv'),
+    emplacement: emp, numero: val('sf-num') || null, modele: val('sf-mod') || null, infos: val('sf-inf') || null,
+    plan_x: x.plan_x != null ? x.plan_x : null, plan_y: x.plan_y != null ? x.plan_y : null, ordre: 9999, updated_at: new Date().toISOString() };
+  const r = await insertWithCode('eq_elements', row);
+  if(r.error){ msg('mod-msg', 'Création impossible : ' + esc(r.error.message)); return; }
+  const u = await sb.from('eq_signalements').update({ statut:'cree', element_id: r.data.id, traite_at: new Date().toISOString(), traite_par: localStorage.getItem('rdz_agent_nom') || null }).eq('id', x.id);
+  if(u.error){ msg('mod-msg', 'Équipement créé, mais signalement non clôturé : ' + esc(u.error.message)); }
+  SIGS = SIGS.filter(v => v.id !== x.id); sigEdit = null; refreshModifBadges();
+  msg('mod-msg', `Équipement créé — code QR <span class="code">${esc(r.data.code)}</span>. <a href="#" onclick="printNewLabel('${esc(String(x.site_id))}','${r.data.id}');return false">🖨 Imprimer son étiquette</a>`, 'info-msg');
+  renderModifs();
+}
+async function printNewLabel(siteId, elId){
+  try{ await loadSitesList(); }catch(e){}
+  if(!SITES.some(s => s.id === String(siteId))){ alert('Site introuvable dans la liste des sites actifs.'); return; }
+  await openSite(String(siteId));
+  printOne('els', elId);
+}
+async function ignoreSig(id){
+  const x = SIGS.find(v => v.id === id); if(!x) return;
+  if(!confirm(`Ignorer le signalement « ${x.type_nom || ''} — ${x.emplacement || ''} » ?\n(doublon, erreur…)`)) return;
+  const { error } = await sb.from('eq_signalements').update({ statut:'ignore', traite_at: new Date().toISOString(), traite_par: localStorage.getItem('rdz_agent_nom') || null }).eq('id', id);
+  if(error){ msg('mod-msg', esc(error.message)); return; }
+  SIGS = SIGS.filter(v => v.id !== id); refreshModifBadges(); renderModifs();
+}
+
 async function decideModif(cid, statut){
   const x = MODIFS.find(v => v.id === cid); if(!x) return;
   const e = MODIF_ELS.get(x.element_id); if(!e) return;
@@ -1385,6 +1480,172 @@ async function showModifOnPlan(cid){
   await openSite(String(x.site_id));
   PL_KEY = pkey(e); PL_SEL = 'p:' + cid; PL_ZOOM = 1;
   tab('pln', true);
+}
+
+
+/* ───────────── Reprise de l'historique de l'ancienne application ─────────────
+   Source : fichier « RDZ_extincteurs_sauvegarde_AAAA-MM-JJ.json » (menu Données → Exporter de
+   rdz_controle_extincteurs V16/V17) : { app:'RDZ_EXTINCTEURS', exts:[…], rondes:[…] }.
+   Seuls les rapports CLÔTURÉS sont repris. Chaque appareil contrôlé devient un eq_controles
+   (id stable iheid_<ronde>_<ligne>[_c<couverture>] → un nouvel import ne crée aucun doublon).
+   Rapprochement : id d'origine « SITE-REF-nnn » = rang dans le parc de référence, sinon
+   site + numéro. Les appareils créés à la main dans l'ancienne application (inconnus ici)
+   sont créés comme équipements, si leur site est associé. */
+const OLD_PTS = { presence:'Présence', acces:'Accessibilité / visibilité', etat:'État général', scelle:'Scellé et goupille', pression:'Indicateur de pression', dateverif:'Date de vérification', conformite:'Conformité au plan' };
+const OLD_PTS_CAF = { presence:'Présence', boitier:'Rangement dans le boîtier' };
+let HIST = null;   // { data, plan:{ rows, newEls, … } }
+function oldRefMaps(){
+  const byExt = new Map(), bySiteNum = new Map();
+  Object.entries(IHEID.parc).forEach(([key, src]) => {
+    const seen = {};
+    src.forEach((r, i) => {
+      const k = r[0] || 'SANS-NUMERO'; seen[k] = (seen[k] || 0) + 1;
+      const ref = `IHEID:${key}:${k}` + (seen[k] > 1 ? '#' + seen[k] : '');
+      byExt.set(`${key}-REF-${String(i+1).padStart(3,'0')}`, ref);
+      if(!bySiteNum.has(key + '|' + r[0])) bySiteNum.set(key + '|' + r[0], ref);
+    });
+  });
+  return { byExt, bySiteNum };
+}
+function oldWhen(r){ const h = /^\d{1,2}:\d{2}$/.test(r.heure || '') ? r.heure.padStart(5,'0') : '12:00'; const d = new Date(`${r.date}T${h}:00`); return isNaN(d) ? new Date(r.createdAt || Date.now()) : d; }
+function oldVal(v){ return v === 'ok' ? 'oui' : v === 'nok' ? 'non' : v === 'na' ? 'na' : null; }
+function oldReponses(pts, labels, qs){
+  return Object.entries(labels).map(([k, lib]) => {
+    const q = qs.find(x => norm(x.libelle) === norm(lib)); const v = oldVal((pts || {})[k]);
+    return { q_id: q ? q.id : null, libelle: lib, reponse_type:'oui_non', valeur: v, conforme: v === 'oui' ? true : v === 'non' ? false : null, criticite: q ? q.criticite : 'maj' };
+  });
+}
+function oldResult(rep, anom){
+  const nos = rep.filter(x => x.conforme === false);
+  const pres = rep.find(x => norm(x.libelle) === 'presence');
+  if(pres && pres.valeur === 'non' && rep.filter(x => x !== pres).every(x => x.valeur === 'na' || x.valeur == null)) return { resultat:'introuvable', niveau:'crit' };
+  if(!nos.length) return { resultat:'conforme', niveau:null };
+  const rang = { crit:3, maj:2, min:1 };
+  let niv = anom && anom.niveau && rang[anom.niveau] ? anom.niveau : null;
+  if(!niv) nos.forEach(x => { if(!niv || rang[x.criticite] > rang[niv]) niv = x.criticite; });
+  return { resultat:'anomalie', niveau: niv || 'maj' };
+}
+function oldRemarque(anom, rem){ return [anom && anom.desc, anom && anom.action ? 'Action : ' + anom.action : '', rem].filter(Boolean).join(' — ') || null; }
+async function analyseHistory(){
+  const f = document.getElementById('hi-file').files[0];
+  const box = document.getElementById('hi-res'); box.innerHTML = '';
+  if(!f){ alert('Choisissez le fichier de sauvegarde (.json) de l\'ancienne application.'); return; }
+  let d;
+  try{ d = JSON.parse(await f.text()); if(!Array.isArray(d.rondes)) throw new Error('format'); }
+  catch(e){ box.innerHTML = '<div class="err">Fichier illisible : choisissez la sauvegarde exportée depuis l\'ancienne application (menu Données → Exporter).</div>'; return; }
+  box.innerHTML = '<div class="state-msg">Analyse…</div>';
+  try{ await loadSitesList(); await loadTypes(); }catch(e){ box.innerHTML = `<div class="err">${migrationHint(e)}</div>`; return; }
+  const ext = TYPES.find(t => norm(t.nom) === 'extincteur'), caf = TYPES.find(t => norm(t.nom).startsWith('couverture'));
+  if(!ext || !caf){ box.innerHTML = '<div class="err">Les types « Extincteur » et « Couverture anti-feu » sont nécessaires.</div>'; return; }
+  const { data: refRows, error } = await sb.from('eq_elements').select('id,code,ref_import,site_id,site_nom,type_id,batiment,niveau,emplacement').like('ref_import', 'IHEID:%').limit(20000);
+  if(error){ box.innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
+  const byRef = new Map((refRows || []).map(e => [e.ref_import, e]));
+  const { byExt, bySiteNum } = oldRefMaps();
+  const qsExt = QUESTIONS.filter(q => q.type_id === ext.id), qsCaf = QUESTIONS.filter(q => q.type_id === caf.id);
+  const extsById = new Map((d.exts || []).map(e => [e.id, e]));
+  const rows = [], newEls = new Map(), skipped = { rondes:0, sansSite:0, sansEquipement:0 };
+  let photos = 0;
+  for(const r of d.rondes){
+    if(r.statut !== 'cloture'){ skipped.rondes++; continue; }
+    const when = oldWhen(r).toISOString();
+    (r.lignes || []).forEach((L, i) => {
+      const touched = L.etat || Object.values(L.pts || {}).some(Boolean);
+      if(!touched) return;
+      let ref = byExt.get(L.extId) || bySiteNum.get(r.site + '|' + L.numero) || null;
+      let el = ref ? byRef.get(ref) : null;
+      if(!el){
+        const target = val('im-site-' + r.site);
+        if(!target){ skipped.sansSite++; return; }
+        if(ref){ skipped.sansEquipement++; return; }            // appareil du parc de référence pas encore importé
+        const oe = extsById.get(L.extId) || {};
+        const nref = `IHEID:${r.site}:X:${L.extId}`;
+        el = byRef.get(nref) || newEls.get(nref);
+        if(!el){ el = { pending:true, ref_import:nref, site_id:target, site_nom:(SITES.find(s => s.id === target) || {}).nom, type_id: ext.id,
+          batiment: oe.batiment || L.batiment || null, niveau: oe.niveau || L.niveau || null, emplacement: oe.emplacement || L.emplacement || null,
+          numero: oe.numero || L.numero || null, modele: oe.type || L.type || null, annee: oe.annee || L.annee || null, hors_ronde: !!oe.horsRonde }; newEls.set(nref, el); }
+        ref = nref;
+      }
+      const rep = oldReponses(L.pts, OLD_PTS, qsExt), res = oldResult(rep, L.anom);
+      const rev = /^\d{4}-\d{2}/.test(L.dateReg || '') ? String(L.dateReg).slice(0,7) + '-01' : null;
+      rows.push({ ref, photo: L.photo || null, row: { id:`iheid_${r.id}_${i}`, element_id: null, element_code: null, type_nom:'Extincteur',
+        agent_nom: r.agent || null, fait_at: when, resultat: res.resultat, niveau_anomalie: res.niveau, reponses: rep,
+        remarque: oldRemarque(L.anom, L.remarque), revision_date: rev, ronde_id: 'iheid:' + (r.ref || r.id), main_courante:false,
+        anomalie_statut: res.resultat === 'conforme' ? null : 'ouverte' } });
+      if(L.photo) photos++;
+      (L.cafs || []).forEach((Cf, j) => {
+        if(!Object.values(Cf.pts || {}).some(Boolean)) return;
+        const cref = ref + ':CAF' + (j+1);
+        if(!byRef.get(cref)) { skipped.sansEquipement++; return; }
+        const crep = oldReponses(Cf.pts, OLD_PTS_CAF, qsCaf), cres = oldResult(crep, Cf.anom);
+        rows.push({ ref: cref, photo: Cf.photo || null, row: { id:`iheid_${r.id}_${i}_c${j}`, type_nom:'Couverture anti-feu', agent_nom: r.agent || null, fait_at: when,
+          resultat: cres.resultat, niveau_anomalie: cres.niveau, reponses: crep, remarque: oldRemarque(Cf.anom, Cf.lib ? 'Couverture : ' + Cf.lib : ''),
+          ronde_id: 'iheid:' + (r.ref || r.id), main_courante:false, anomalie_statut: cres.resultat === 'conforme' ? null : 'ouverte' } });
+        if(Cf.photo) photos++;
+      });
+    });
+  }
+  HIST = { rows, newEls, byRef };
+  const an = rows.filter(x => x.row.resultat !== 'conforme').length;
+  const nr = new Set(rows.map(x => x.row.ronde_id)).size;
+  box.innerHTML = `<div class="card">
+    <b>${nr} rapport(s) clôturé(s) · ${rows.length} contrôle(s) à reprendre</b> dont ${an} avec anomalie · ${photos} photo(s)${newEls.size ? ` · ${newEls.size} appareil(s) ajouté(s) à la main dans l'ancienne application, qui seront créés ici` : ''}.
+    ${skipped.rondes ? `<div class="hint">${skipped.rondes} rapport(s) non clôturé(s) ignoré(s).</div>` : ''}
+    ${skipped.sansSite ? `<div class="err" style="margin-top:8px">${skipped.sansSite} contrôle(s) sur un site non associé : choisissez le site correspondant dans la liste ci-dessus, puis relancez l'analyse.</div>` : ''}
+    ${skipped.sansEquipement ? `<div class="err" style="margin-top:8px">${skipped.sansEquipement} contrôle(s) concernent des appareils pas encore importés : cliquez d'abord « Importer » sur le site concerné, puis relancez l'analyse.</div>` : ''}
+    <div class="toolbar" style="margin-top:12px"><button class="btn red" ${rows.length ? '' : 'disabled'} onclick="importHistory()">📥 Reprendre ces ${rows.length} contrôle(s)</button></div></div>`;
+}
+function dataUrlToBlob(u){ const p = u.split(','), m = (p[0].match(/:(.*?);/) || [,'image/jpeg'])[1], b = atob(p[1]); const a = new Uint8Array(b.length); for(let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type:m }); }
+async function importHistory(){
+  if(!HIST) return;
+  const box = document.getElementById('hi-res'), withPh = document.getElementById('hi-ph').checked, closeAll = document.getElementById('hi-close').checked;
+  const step = t => box.innerHTML = `<div class="ok-msg">${t}</div>`;
+  try{
+    /* 1. Appareils inconnus ici → créés comme équipements */
+    let k = 0;
+    for(const [ref, el] of HIST.newEls){
+      step(`Création des appareils ajoutés à la main… ${++k}/${HIST.newEls.size}`);
+      const row = Object.assign({}, el); delete row.pending; row.infos = 'Repris de l\'ancienne application de contrôle.';
+      const r = await insertWithCode('eq_elements', row);
+      if(r.error){ if(/duplicate|unique/i.test(r.error.message)){ const x = await sb.from('eq_elements').select('*').eq('ref_import', ref); if(x.data && x.data[0]){ HIST.byRef.set(ref, x.data[0]); continue; } } throw r.error; }
+      HIST.byRef.set(ref, r.data);
+    }
+    /* 2. Contrôles, avec rattachement à l'équipement */
+    const rows = HIST.rows.map(x => { const e = HIST.byRef.get(x.ref); return e ? Object.assign({}, x.row, { element_id:e.id, element_code:e.code, site_id:e.site_id, site_nom:e.site_nom, batiment:e.batiment, niveau:e.niveau, emplacement:e.emplacement }) : null; }).filter(Boolean);
+    /* 3. Anomalies : clôturées si un contrôle conforme a suivi (ou si demandé pour toutes) */
+    const last = new Map();
+    rows.forEach(r => { if(r.resultat === 'conforme'){ const p = last.get(r.element_id); if(!p || r.fait_at > p) last.set(r.element_id, r.fait_at); } });
+    const { data: later } = await sb.from('eq_dernier_controle').select('element_id,fait_at,resultat').eq('resultat', 'conforme').limit(20000);
+    (later || []).forEach(r => { const p = last.get(r.element_id); if(!p || r.fait_at > p) last.set(r.element_id, r.fait_at); });
+    const now = new Date().toISOString();
+    rows.forEach(r => {
+      if(r.anomalie_statut !== 'ouverte') return;
+      const ok = last.get(r.element_id);
+      if(closeAll || (ok && ok > r.fait_at)) Object.assign(r, { anomalie_statut:'cloturee', cloture_at: now, cloture_par:'Reprise historique', cloture_note: closeAll ? 'Anomalie de l\'ancienne application, considérée comme traitée lors de la reprise.' : 'Contrôle conforme ultérieur (reprise de l\'ancienne application).' });
+    });
+    for(let i = 0; i < rows.length; i += 200){
+      step(`Enregistrement des contrôles… ${Math.min(i + 200, rows.length)}/${rows.length}`);
+      const { error } = await sb.from('eq_controles').upsert(rows.slice(i, i + 200), { onConflict:'id', ignoreDuplicates:true });
+      if(error) throw error;
+    }
+    /* 4. Photos (facultatif) */
+    let n = 0, ko = 0;
+    if(withPh){
+      const ph = HIST.rows.filter(x => x.photo && HIST.byRef.get(x.ref));
+      for(const x of ph){
+        step(`Envoi des photos… ${++n}/${ph.length}`);
+        try{
+          const path = `iheid/${x.row.id}.jpg`;
+          const up = await sb.storage.from('equipements-photos').upload(path, dataUrlToBlob(x.photo), { upsert:true, contentType:'image/jpeg' });
+          if(up.error) throw up.error;
+          const url = sb.storage.from('equipements-photos').getPublicUrl(path).data.publicUrl;
+          const u = await sb.from('eq_controles').update({ photo_url:url }).eq('id', x.row.id);
+          if(u.error) throw u.error;
+        }catch(e){ ko++; }
+      }
+    }
+    box.innerHTML = `<div class="ok-msg">✓ Reprise terminée : ${rows.length} contrôle(s)${HIST.newEls.size ? `, ${HIST.newEls.size} appareil(s) créé(s)` : ''}${withPh ? `, ${n - ko} photo(s)` : ''}. Un nouvel import du même fichier ne crée pas de doublon.${ko ? `<br>${ko} photo(s) non envoyée(s) : relancez la reprise pour réessayer.` : ''}</div>`;
+    HIST = null;
+  }catch(e){ box.innerHTML = `<div class="err">Reprise interrompue : ${esc(e.message || e)}<br>Relancez : ce qui est déjà repris ne sera pas dupliqué.</div>`; }
 }
 
 /* ───────────── Import du parc IHEID ───────────── */
