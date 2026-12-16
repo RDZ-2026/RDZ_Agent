@@ -1,4 +1,11 @@
-<!-- RDZ · memo-sites · v1.2 · 2026-11-12 · onglet « Zones intrusion » (correspondance des zones de la centrale, MSF en premier) :
+<!-- RDZ · memo-sites · v1.5 · 2026-12-16 · zones : un onglet par installation (MSF intrusion, REGM intrusion Galaxy 512,
+     MDP détection incendie). MDP : un numéro de point (ex. 30412) se lit pétale · niveau · point et renvoie son groupe ;
+     point absent → listes coupées du même niveau signalées. REGM : numéro de zone décodé en module RIO + point, recherche
+     « RIO 408 » pour un défaut de module, réaction de chaque zone (immédiate, 24 h/24, non active…). Avertissement « alarmes
+     internes » gardé en tête. Données lues via memo_installations() (08_zones_installations.sql), repli sur memo_zones()
+     si la fonction n'est pas encore installée. Repart de la v1.2 en ligne (les v1.3/v1.4 du 27.11 — consignes — ont été
+     retirées le jour même, volontairement). Rien d'autre ne change.
+     v1.2 · 2026-11-12 · onglet « Zones intrusion » (correspondance des zones de la centrale, MSF en premier) :
      recherche par numéro / local / étage, filtres par état, zones en défaut avec leur motif, avertissement
      « alarmes internes ». Données lues via memo_zones() (04_zones_centrale.sql), gardées dans la même copie hors ligne.
      v1.1 · 2026-10-22 · interdictions de site, pas à pas plein écran,
@@ -191,6 +198,21 @@ details.sous .in .blk{border:none;padding:0 0 12px;margin:0;border-radius:0}
 .zn .st.A{background:#c96410}.zn .st.I{background:#2a6db5}.zn .st.D{background:var(--red)}
 .zn .cm{margin-top:5px;font-size:13px;font-weight:800;color:#a1001b}
 .z-src{font-size:12px;color:var(--muted);margin-top:12px}
+/* v1.5 — lecture des numéros, incendie MDP, REGM */
+.z-dec{font-size:12.5px;color:#475569;margin:-4px 2px 12px;line-height:1.45}
+.z-ban{background:#eef4fb;border:1px solid #cfe0f3;border-radius:12px;padding:11px 13px;margin:0 0 10px;font-size:13.5px;line-height:1.45}
+.z-ban .n{display:block;font-family:var(--mono);font-weight:800;font-size:20px;letter-spacing:.04em}
+.z-ban.warn{background:#fff7f8;border-color:#f6c3cd;color:#7a1d1d}
+.z-ban .mod{margin-top:4px}
+.zn.pt{border-left-color:#d9480f}.zn.pt.inc{border-left-color:#e87722;background:#fffaf2}
+.zn .gname{font-weight:800;font-size:15.5px;letter-spacing:-.01em}
+.zn .pts{font-family:var(--mono);font-size:12.5px;word-break:break-word}
+.zn .hit{display:inline-block;margin-top:6px;font-size:11.5px;font-weight:800;color:#14804a;background:#eaf5ec;border-radius:20px;padding:2px 8px}
+.zn .clav{font-size:12.5px;color:var(--muted);margin-top:3px}
+.zn .clav code{font-family:var(--mono);font-weight:700;background:#eef2f6;border-radius:5px;padding:1px 5px;color:var(--ink)}
+.zn .xp{font-size:12.5px;color:#33475f;margin-top:4px}
+.zn .op{font-size:12px;color:var(--muted);margin-top:3px}
+.zn .st.rI{background:#c96410}.zn .st.rF,.zn .st.rT,.zn .st.rM{background:#2a6db5}.zn .st.rH{background:#6b3fb5}.zn .st.rN{background:#8795a6}
 .ban-link{display:flex;align-items:center;gap:8px;margin-top:12px;background:#fff4f6;border:1px solid #f6c3cd;border-radius:11px;padding:10px 12px;
   font-size:13.5px;font-weight:800;color:#a1001b;cursor:pointer;width:100%;text-align:left}
 .ban{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:9px;background:#fff}
@@ -300,7 +322,8 @@ const AGENT = {
 };
 
 let FICHES = [];
-let ZONES = {};       // zones de centrale par site (client → {titre, maj, avis, legende, zones})
+let ZONES = {};       // zones par site : client → [installations] (memo_installations) ; ancien format {titre, zones} accepté
+let ZI = null;        // installation affichée dans l'onglet zones
 let zQ = '', zF = 'tout'; // recherche et filtre de l'onglet zones
 let current = null;   // fiche ouverte
 let tab = 0;          // onglet ouvert
@@ -343,9 +366,15 @@ async function load(force) {
     // Zones de centrale : chargées à part. Si la fonction n'existe pas encore
     // ou échoue, les fiches restent utilisables (on garde l'ancienne copie).
     try {
-      const z = await sb.rpc('memo_zones', { p_agent_id: AGENT.id, p_pin_hash: AGENT.hash });
-      if (!z.error && z.data && typeof z.data === 'object') ZONES = z.data;
-    } catch (e) {}
+      const z = await sb.rpc('memo_installations', { p_agent_id: AGENT.id, p_pin_hash: AGENT.hash });
+      if (z.error || !z.data || typeof z.data !== 'object') throw z.error || new Error('vide');
+      ZONES = z.data;
+    } catch (e) {
+      try {   // 08_zones_installations.sql pas encore exécuté : ancienne source (MSF seul)
+        const z = await sb.rpc('memo_zones', { p_agent_id: AGENT.id, p_pin_hash: AGENT.hash });
+        if (!z.error && z.data && typeof z.data === 'object') ZONES = z.data;
+      } catch (e2) {}
+    }
     writeCache(FICHES, ZONES);
     setSync(Date.now(), false);
     if (current) {
@@ -440,8 +469,7 @@ function renderList() {
 /* ===================== Fiche ===================== */
 function tabsOf(f) {
   const t = (f.etapes || []).map((e, i) => ({ n: i + 1, titre: e.titre, resume: e.resume, blocs: e.blocs || [] }));
-  const zc = ZONES[f.client];
-  if (zc && (zc.zones || []).length) t.push({ titre: 'Zones ' + (zc.titre || 'centrale').replace(/^centrale\s+/i, ''), zones: true, blocs: [] });
+  installationsOf(f).forEach(ins => t.push({ titre: 'Zones ' + (ins.systeme || 'centrale'), zones: ins, blocs: [] }));
   if ((f.blocs_rondes || []).length) t.push({ titre: 'Rondes', blocs: f.blocs_rondes });
   if ((f.blocs_notes || []).length) t.push({ titre: 'Annexes', blocs: f.blocs_notes });
   if (f.interdictions && (f.interdictions.liste || []).length) t.push({ titre: 'Interdictions', ban: true, blocs: [] });
@@ -472,12 +500,15 @@ function renderFiche() {
   if (tr.length) h += '<div class="codes">' + tr.map(t =>
     '<div class="plate"><b>' + esc(String(t.code).replace(/(\d{3})(?=\d)/g, '$1 ')) + '</b><span>' + esc(t.label || '') + '</span></div>').join('') + '</div>';
   h += tagsHtml(f);
-  const zc = ZONES[f.client], zi = tabs.findIndex(t => t.zones);
-  if (zi >= 0) {
-    const nd = zc.zones.filter(z => z.etat === 'D').length;
-    h += '<button type="button" class="zone-link" data-tab="' + zi + '">🔎 Retrouver une zone de la ' + esc((zc.titre || 'centrale').toLowerCase()) +
-      (nd ? '<em>' + nd + ' en défaut</em>' : '') + '</button>';
-  }
+  tabs.forEach((t, i) => {
+    if (!t.zones) return;
+    const ins = t.zones, zs = ins.zones, pts = (ins.infos || {}).lecture === 'points';
+    const nd = zs.filter(z => z.etat === 'D').length, ni = zs.filter(z => z.etat === 'I').length;
+    const badge = nd ? nd + ' en défaut' : ((ins.infos || {}).lecture === 'rio' && ni ? ni + ' non actives' : '');
+    h += '<button type="button" class="zone-link" data-tab="' + i + '">' +
+      (pts ? '🔥 Retrouver un point de la détection ' + esc(ins.systeme || '') : '🔎 Retrouver une zone de la centrale ' + esc(ins.systeme || '')) +
+      (badge ? '<em>' + badge + '</em>' : '') + '</button>';
+  });
   const nb = f.interdictions && (f.interdictions.liste || []).length;
   if (nb) h += '<button type="button" class="ban-link" data-tab="' + tabs.findIndex(t => t.ban) + '">⛔ ' + nb + (nb > 1 ? ' interdictions de site en cours' : ' interdiction de site en cours') + ' — voir la liste</button>';
   if (!tabs.length) h += '<div class="note-part">Cette fiche est en cours de rédaction. En cas d\'alarme sur ce site, suivez les consignes du centraliste et appelez l\'astreinte RDZ au <a href="tel:+41793391341"><strong>+41 79 339 13 41</strong></a>.</div>';
@@ -492,7 +523,7 @@ function renderFiche() {
     const t = tabs[tab];
     h += '<h2 class="e-title">' + esc(t.titre) + '</h2>';
     if (t.resume) h += '<p class="e-res">' + esc(t.resume) + '</p>';
-    if (t.zones) h += zonesShell(ZONES[f.client]);
+    if (t.zones) { ZI = t.zones; h += zonesShell(ZI); }
     else if (t.ban) h += banHtml(f.interdictions);
     else h += t.blocs.map(renderBlock).join('');
   }
@@ -565,47 +596,153 @@ function banHtml(g) {
       '<p>' + fmt(p.motif || '') + '</p><small>Notifiée le ' + esc(p.dateEffet || '—') + (p.note ? ' — ' + esc(p.note) : '') + '</small></div>').join('');
 }
 
-/* ===================== Zones de la centrale ===================== */
-// Coquille de l'onglet (recherche + filtres) ; seule la liste #z-res est
-// redessinée à la frappe, pour ne pas perdre le clavier.
-function zonesShell(zc) {
-  const n = k => zc.zones.filter(z => (z.etat || '') === k).length;
-  const fb = (k, lab, cls) => '<button type="button" data-zf="' + k + '" class="' + (cls || '') + '" aria-pressed="' + (zF === k) + '">' + lab + '</button>';
-  return (zc.avis ? '<div class="z-avis" role="note">' + fmt(zc.avis) + '</div>' : '') +
-    '<input id="z-q" class="z-q" type="search" inputmode="search" autocomplete="off" value="' + esc(zQ) + '" placeholder="Numéro, local ou étage (ex. E75)" aria-label="Rechercher une zone">' +
-    '<div class="z-f">' + fb('tout', 'Tout') + fb('A', 'Actives (' + n('A') + ')') + fb('I', 'Isolées (' + n('I') + ')') + fb('D', 'En défaut (' + n('D') + ')', 'd') + '</div>' +
-    '<p class="z-cpt" id="z-cpt"></p><div id="z-res"></div>' +
-    '<p class="z-src">' + esc(zc.source || '') + (zc.maj ? ' — relevé du ' + esc(zc.maj) : '') + '. Document interne, ne pas diffuser.</p>';
+/* ===================== Zones (intrusion, incendie) ===================== */
+// Une installation = un système d'un site (MSF intrusion, MDP incendie, REGM
+// intrusion…). infos.lecture précise comment lire un numéro :
+//   'points' : numéro de point découpé (pétale · niveau · point), groupes par plages
+//   'rio'    : numéro de zone = module RIO (3 chiffres) + point (1 chiffre)
+//   absent   : numéro lu tel quel (E75…)
+function installationsOf(f) {
+  const v = ZONES[f.client];
+  if (!v) return [];
+  if (Array.isArray(v)) return v.filter(i => i && (i.zones || []).length);
+  if (!(v.zones || []).length) return [];
+  // ancien format (memo_zones / zones_centrale)
+  return [{ id: 'old', systeme: 'intrusion', titre: v.titre, source: v.source, maj: v.maj, avis: v.avis,
+    infos: { legende: v.legende || {}, etiquettes: { A: 'Actives', I: 'Isolées', D: 'En défaut' } },
+    zones: v.zones.map(z => ({ code: z.num, libelle: z.texte, secteur: z.etage, sous_secteur: z.type, etat: z.etat,
+      commentaire: z.com, details: z.zone ? { zone: z.zone } : null })) }];
+}
+function zInf() { return (ZI && ZI.infos) || {}; }
+function zFiltres(ins) {
+  const inf = ins.infos || {}, zs = ins.zones, out = [];
+  if (inf.lecture === 'points') {
+    const sect = [...new Set(zs.map(z => z.secteur).filter(Boolean))];
+    if (sect.length > 1 && sect.length <= 8) sect.forEach(x => {
+      const m = String(x).match(/(\d+)\s*$/);
+      out.push({ k: 's:' + x, lab: /^p[ée]tale/i.test(x) && m ? 'P' + m[1] : x });
+    });
+    return out;
+  }
+  const et = Object.assign({ A: 'Actives', I: 'Non actives', D: 'En défaut' }, inf.etiquettes || {});
+  ['A', 'I', 'D'].forEach(k => { const n = zs.filter(z => (z.etat || '') === k).length; if (n) out.push({ k, lab: et[k] + ' (' + n + ')', cls: k === 'D' ? 'd' : '' }); });
+  (inf.filtres || []).forEach((fx, i) => {
+    const n = zs.filter(z => String(((z.details || {})[fx.champ]) ?? '') === String(fx.valeur)).length;
+    if (n) out.push({ k: 'x' + i, lab: fx.label + ' (' + n + ')' });
+  });
+  return out;
+}
+function zPasse(z) {
+  if (zF === 'tout') return true;
+  if (zF.startsWith('s:')) return (z.secteur || '') === zF.slice(2);
+  if (/^x\d+$/.test(zF)) { const fx = (zInf().filtres || [])[+zF.slice(1)]; return !!fx && String(((z.details || {})[fx.champ]) ?? '') === String(fx.valeur); }
+  return (z.etat || '') === zF;
+}
+// Coquille de l'onglet (recherche + filtres) ; seule la liste est redessinée
+// à la frappe, pour ne pas perdre le clavier.
+function zonesShell(ins) {
+  const inf = ins.infos || {};
+  const ph = inf.lecture === 'points' ? 'Numéro de point ou secteur (ex. 30412, Jura)'
+           : inf.lecture === 'rio' ? 'Zone, module RIO ou lieu (ex. 2034, RIO 408)'
+           : 'Numéro, local ou étage (ex. E75)';
+  const fb = (k, lab, cls) => '<button type="button" data-zf="' + esc(k) + '" class="' + (cls || '') + '" aria-pressed="' + (zF === k) + '">' + esc(lab) + '</button>';
+  const fl = zFiltres(ins);
+  return (ins.avis ? '<div class="z-avis" role="note">' + fmt(ins.avis) + '</div>' : '') +
+    (ins.decodage ? '<p class="z-dec">ℹ️ ' + fmt(ins.decodage) + '</p>' : '') +
+    '<input id="z-q" class="z-q" type="search" inputmode="search" autocomplete="off" value="' + esc(zQ) + '" placeholder="' + esc(ph) + '" aria-label="Rechercher">' +
+    (fl.length ? '<div class="z-f">' + fb('tout', 'Tout') + fl.map(x => fb(x.k, x.lab, x.cls)).join('') + '</div>' : '') +
+    '<div id="z-ban"></div><p class="z-cpt" id="z-cpt"></p><div id="z-res"></div>' +
+    '<p class="z-src">' + esc(ins.source || '') + (ins.maj ? ' — relevé du ' + esc(ins.maj) : '') + '. Document interne, ne pas diffuser.</p>';
+}
+function zCle(z) {
+  const d = z.details || {}, inf = zInf(), r = (inf.reactions || {})[d.reaction], mod = (inf.rio || {})[d.rio];
+  return norm([z.code, z.libelle, z.secteur, z.sous_secteur, z.commentaire, d.zone, d.batiment ? 'bat ' + d.batiment : '',
+    r ? r[0] : '', d.rio != null ? 'rio' + d.rio + ' rio ' + d.rio : '', mod ? mod[0] : ''].join(' '));
 }
 function renderZones() {
-  const zc = ZONES[current.client];
-  const L = zc.legende || {};
-  const mots = norm(zQ).split(/\s+/).filter(Boolean);
-  const exact = norm(zQ).trim();
-  let r = zc.zones.filter(z => {
-    if (zF !== 'tout' && (z.etat || '') !== zF) return false;
-    if (!mots.length) return true;
-    const cle = norm([z.num, z.etage, z.type, z.zone, z.texte, z.com].join(' '));
-    return mots.every(m => cle.includes(m));
-  });
-  // un numéro exact passe devant (« E75 » ou « 75 »)
-  const isEx = z => { const k = norm(z.num); return k === exact || k === 'e' + exact; };
-  r = r.slice().sort((a, b) => isEx(b) - isEx(a));
-  const tot = zc.zones.length;
-  $('z-cpt').textContent = r.length + (r.length > 1 ? ' zones' : ' zone') + (mots.length || zF !== 'tout' ? ' sur ' + tot : ' au total');
+  const ins = ZI, inf = ins.infos || {}, all = ins.zones;
+  const brut = zQ.trim(), compact = brut.replace(/\s+/g, '');
+  const base = all.filter(zPasse);
+  let r = null, ban = '', hit = null;
+
+  if (inf.lecture === 'points' && /^\d{5}$/.test(compact)) {
+    const n = parseInt(compact, 10);
+    let pos = 0;
+    const lect = (inf.parties || []).map(([lab, len]) => { const v = compact.slice(pos, pos + len); pos += len; return lab + ' ' + v; }).join(' · ');
+    hit = n;
+    r = base.filter(z => (z.plages || []).some(p => n >= p[0] && n <= p[1]));
+    if (r.length) ban = '<div class="z-ban"><span class="n">' + esc(compact) + '</span>' + esc(lect) + '</div>';
+    else {
+      const pref = compact.slice(0, 3);
+      let cand = base.filter(z => z.incomplet && String(z.commentaire || '').includes(pref));
+      if (!cand.length) cand = base.filter(z => z.incomplet && (z.plages || []).some(p => String(p[0])[0] === compact[0]));
+      ban = '<div class="z-ban warn"><span class="n">' + esc(compact) + '</span>' + esc(lect) +
+        '<div class="mod"><strong>Ce point n\'apparaît dans aucune liste.</strong>' +
+        (cand.length ? ' Il peut faire partie d\'une liste coupée dans le document d\'origine — ci-dessous les groupes concernés.' : ' Vérifiez le numéro lu sur la centrale.') + '</div></div>';
+      r = cand;
+    }
+  } else if (inf.lecture === 'rio' && (/^rio$/i.test(compact) || /^(?:rio[.\-]*)?\d{3}$/i.test(compact) || /^\d{4}$/.test(compact))) {
+    const mods = inf.rio || {}, def = inf.defaut_rio ? '<div class="mod">' + fmt(inf.defaut_rio) + '</div>' : '';
+    if (/^rio$/i.test(compact)) {
+      ban = '<div class="z-ban"><strong>Les modules RIO de la centrale</strong>' + def +
+        Object.keys(mods).map(k => '<div class="mod"><strong>RIO ' + esc(k) + '</strong> — ' + esc(mods[k][0]) + ' · ' + esc(mods[k][1]) + '</div>').join('') + '</div>';
+      r = base;
+    } else if (compact.length !== 4 || /^rio/i.test(compact)) {
+      const rio = parseInt(compact.replace(/\D/g, ''), 10), m = mods[rio];
+      ban = '<div class="z-ban' + (m ? '' : ' warn') + '"><span class="n">RIO ' + rio + '</span>' +
+        (m ? 'Nom programmé : ' + esc(m[0]) + '<div class="mod">Raccordés : ' + esc(m[1]) + '</div>' + def : 'Ce module n\'est pas utilisé sur cette centrale.') + '</div>';
+      r = base.filter(z => (z.details || {}).rio === rio);
+    } else {
+      const n = parseInt(compact, 10), rio = Math.floor(n / 10), pt = n % 10, m = mods[rio];
+      r = base.filter(z => String(z.code) === compact);
+      ban = '<div class="z-ban' + (m && r.length ? '' : ' warn') + '"><span class="n">' + esc(compact) + '</span>' +
+        (m ? 'Module RIO ' + rio + ' (' + esc(m[0]) + ') · point ' + pt : 'Aucun module RIO ' + rio + ' n\'est utilisé sur cette centrale.') +
+        (m && !r.length ? '<div class="mod"><strong>Cette zone n\'est pas programmée.</strong> Zones du même module ci-dessous.</div>' : '') + '</div>';
+      if (!r.length) r = base.filter(z => (z.details || {}).rio === rio);
+    }
+  } else {
+    const mots = norm(brut).split(/\s+/).filter(Boolean), exact = norm(brut);
+    r = base.filter(z => { if (!mots.length) return true; const c = zCle(z); return mots.every(m => c.includes(m)); });
+    const isEx = z => { const k = norm(z.code); return !!exact && (k === exact || k === 'e' + exact); };
+    r = r.slice().sort((a, b) => isEx(b) - isEx(a));
+  }
+
+  $('z-ban').innerHTML = ban;
+  const pts = inf.lecture === 'points', mot = pts ? ['groupe', 'groupes'] : ['zone', 'zones'];
+  $('z-cpt').textContent = r.length + ' ' + (r.length > 1 ? mot[1] : mot[0]) + (brut || zF !== 'tout' ? ' sur ' + all.length : ' au total');
   if (!r.length) {
-    $('z-res').innerHTML = '<div class="empty">Aucune zone ne correspond.<br>Essayez le numéro seul, par exemple <strong>E75</strong>, ou un mot du local.</div>';
+    $('z-res').innerHTML = ban ? '' : '<div class="empty">Aucun' + (pts ? ' groupe' : 'e zone') + ' ne correspond.<br>Essayez le numéro seul, par exemple <strong>' +
+      (pts ? '30412' : inf.lecture === 'rio' ? '2034' : 'E75') + '</strong>, ou un mot du lieu.</div>';
     return;
   }
-  $('z-res').innerHTML = r.slice(0, 80).map(z => {
-    const e = z.etat || '';
-    return '<div class="zn ' + e + '"><div class="top"><span class="num">' + esc(z.num) + '</span><span class="et">' +
-      esc(z.etage || '') + (z.type ? ' · ' + esc(z.type) : '') + '</span></div>' +
-      '<div class="tx' + (z.texte ? '' : ' vide') + '">' + esc(z.texte || 'Aucun texte client') + '</div>' +
-      (z.zone ? '<div class="mt">Zone : ' + esc(z.zone) + '</div>' : '') +
-      '<span class="st ' + e + '">' + esc(L[e] || 'Non affectée') + '</span>' +
-      (z.com ? '<div class="cm">' + (e === 'D' ? '⚠ ' : '') + esc(z.com) + '</div>' : '') + '</div>';
-  }).join('') + (r.length > 80 ? '<div class="empty">… et ' + (r.length - 80) + ' autres. Affinez la recherche.</div>' : '');
+  $('z-res').innerHTML = r.slice(0, 80).map(z => zCarte(z, hit)).join('') +
+    (r.length > 80 ? '<div class="empty">… et ' + (r.length - 80) + ' autres. Affinez la recherche.</div>' : '');
+}
+function zCarte(z, hit) {
+  const inf = zInf(), d = z.details || {}, e = z.etat || '';
+  if (inf.lecture === 'points') {
+    return '<div class="zn pt' + (z.incomplet ? ' inc' : '') + '"><div class="top"><span class="gname">' + esc(z.code) + '</span><span class="et">' +
+      esc([z.secteur, z.sous_secteur].filter(Boolean).join(' · ')) + '</span></div>' +
+      '<div class="mt">Points : <span class="pts">' + esc(String(z.commentaire || '').replace(/,\s*/g, ', ').replace(/-/g, '–')) + '</span></div>' +
+      (hit != null && (z.plages || []).some(p => hit >= p[0] && hit <= p[1]) ? '<span class="hit">Contient le point ' + hit + '</span>' : '') +
+      (z.incomplet ? '<div class="cm">⚠ Liste incomplète — coupée dans le document d\'origine</div>' : '') + '</div>';
+  }
+  const L = Object.assign({ A: 'Active', I: 'Non active', D: 'En défaut' }, inf.legende || {});
+  const re = d.reaction && (inf.reactions || {})[d.reaction];
+  let h = '<div class="zn ' + esc(e) + '"><div class="top"><span class="num">' + esc(z.code) + '</span><span class="et">' +
+    esc(re ? (z.secteur || '') : [z.secteur, z.sous_secteur].filter(Boolean).join(' · ')) + '</span></div>' +
+    '<div class="tx' + (z.libelle ? '' : ' vide') + '">' + esc(z.libelle || 'Aucun texte client') + '</div>';
+  if (d.zone) h += '<div class="mt">Zone : ' + esc(d.zone) + '</div>';
+  if (re) {
+    const opt = [d.inhibable ? 'inhibable au clavier' : 'non inhibable', d.partielle ? 'surveillée en service partiel' : '', d.batiment ? 'bât. ' + d.batiment : ''].filter(Boolean).join(' · ');
+    h += (z.sous_secteur ? '<div class="clav">Au clavier : <code>' + esc(z.sous_secteur) + '</code></div>' : '') +
+      '<span class="st r' + esc(d.reaction) + '">' + esc(re[0]) + '</span><div class="xp">' + esc(re[1]) + '</div>' +
+      '<div class="op">RIO ' + esc(d.rio) + ' · point ' + esc(d.point) + (opt ? ' — ' + esc(opt) : '') + '</div>';
+  } else {
+    h += '<span class="st ' + esc(e) + '">' + esc(L[e] || 'Non affectée') + '</span>' +
+      (z.commentaire ? '<div class="cm">' + (e === 'D' ? '⚠ ' : '') + esc(z.commentaire) + '</div>' : '');
+  }
+  return h + '</div>';
 }
 
 /* ===================== Pas à pas ===================== */
@@ -651,7 +788,7 @@ $('v-fiche').addEventListener('click', e => {
     renderZones(); return;
   }
   const tb = e.target.closest('.rail button, .ban-link, .zone-link');
-  if (tb) { tab = +tb.dataset.tab; renderFiche(); window.scrollTo(0, 0); return; }
+  if (tb) { if (+tb.dataset.tab !== tab) { zQ = ''; zF = 'tout'; } tab = +tb.dataset.tab; renderFiche(); window.scrollTo(0, 0); return; }
   const pr = e.target.closest('.go-proc');
   if (pr) openProc(+pr.dataset.proc);
 });
