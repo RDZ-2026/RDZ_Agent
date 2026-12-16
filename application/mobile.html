@@ -1,4 +1,5 @@
-<!-- RDZ · mobile · v7.1 · 2026-12-08 · carte « Ronde EPI » ajoutée dans « Outil terrain », juste sous « Rondes » (equipements-agent.html). Rien d'autre ne change. -->
+<!-- RDZ · mobile · v7.2 · 2026-12-16 · RADIO RETIRÉE : bouton « Radio » supprimé, plus de SOS flottant, pastille, bandeaux ni notifications radio (RADIO_ACTIVE = false, service worker radio-sw désinscrit). Le choix du POSTE à « Je prends mon service » est conservé (enregistré dans radio_services pour usage futur), sans mention de la radio.
+     v7.1 · 2026-12-08 · carte « Ronde EPI » ajoutée dans « Outil terrain », juste sous « Rondes » (equipements-agent.html). Rien d'autre ne change. -->
 <!-- RDZ · mobile · v7.0 · 2026-11-25 · carte « Rondes » ajoutée dans « Outil terrain », juste sous « Rapport » (ronde-agent.html). Rien d'autre ne change. -->
 <!-- RDZ · mobile · v6.9 · 2026-11-04 · lecture automatique retirée (pastille « Touchez ici pour activer le son radio » supprimée) ; nouveau vocal = bandeau persistant « Nouveau message radio » + notification système du téléphone (son et vibration du téléphone, via radio-sw.js), y compris hors de la radio. Bouton « 🔔 Activer les notifications radio » une seule fois par téléphone.
      v6.8 · 2026-11-04 · choix du POSTE dans « Prise de service » : « Je prends mon service » ouvre le service (services_agents) ET connecte la radio sur le poste choisi (radio_prendre_service) ; poste exclusif occupé grisé ; sans réseau : service ouvert quand même, poste radio à valider ensuite.
@@ -742,7 +743,7 @@ const OUTIL_TERRAIN_ITEMS = [
   // renvoie vers la prise de service si l'agent n'a pas choisi son poste.
   // v6.2 : radio en pause tant qu'elle n'est pas terminée → disabled: true (bouton grisé « Bientôt disponible »).
   //        Pour la réactiver : supprimer « disabled: true » ici ET passer RADIO_ACTIVE à true plus bas.
-  { icon: '📻', name: 'Radio', desc: "Messages vocaux avec vos collègues en service et bouton SOS.", href: 'radio-agent.html' },
+  // v7.2 : carte « Radio » retirée (radio abandonnée).
   { icon: '📓', name: 'Rapport', desc: "Noter toute activité et toute action effectuée pendant le service.", href: 'journal-de-bord.html' },
   // v7.0 : rondes par QR code (ronde-agent.html) — points créés par le centraliste dans Gestion des rondes.
   { icon: '🔁', name: 'Rondes', desc: "Pointer les points de contrôle d'une ronde en scannant leur QR code.", href: 'ronde-agent.html' },
@@ -1417,7 +1418,8 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
      arrière-plan ; téléphone éteint ou Chrome fermé, rien n'arrive. */
   let swReg = null;
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('radio-sw.js').then(r => { swReg = r; }).catch(() => {});
+    // v7.2 : radio retirée → on désinscrit le service worker radio s'il avait été installé.
+    navigator.serviceWorker.getRegistrations().then(l => l.forEach(x => { const s = x.active || x.waiting || x.installing; if (s && /radio-sw\.js/.test(s.scriptURL)) x.unregister(); })).catch(() => {});
   }
   const notifOk = () => 'Notification' in window && Notification.permission === 'granted';
   const notifAsk = () => 'Notification' in window && Notification.permission === 'default' && 'serviceWorker' in navigator;
@@ -1612,7 +1614,7 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
   /* ---------- Branchement sur le menu existant ---------- */
   // v6.2 : radio en pause (bouton grisé plus haut). false = aucun élément radio sur le menu
   // (pas de SOS flottant, pas de pastille, pas de lecture auto, pas de bandeau d'alerte).
-  const RADIO_ACTIVE = true;   // v6.7 : radio réactivée
+  const RADIO_ACTIVE = false;  // v7.2 : radio retirée (aucun élément radio sur le menu)
   function start(){
     if (!RADIO_ACTIVE) return;
     const id = localStorage.getItem('rdz_agent_id'); if (!id) return;
@@ -1722,9 +1724,9 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
     if (state === 'on') {
       let radio = '';
       if (postes && postes.length) {
-        if (radioSvc) radio = '<div class="svc-radio">📻 <b>Radio connectée · poste ' + escH(radioSvc.poste_nom || '') + '</b><br>Vos canaux radio sont ceux de ce poste jusqu\u2019à votre fin de service.</div>';
-        else radio = '<div class="svc-radio warn">📻 <b>Choisir mon poste radio</b><br>Pour être connecté à la radio, indiquez votre poste.' + postesGrid() +
-          '<button type="button" class="svc-start" id="svc-radio-btn"' + (pick && !radioBusy ? '' : ' disabled') + '>' + (radioBusy ? 'Connexion…' : pick ? '📻 Valider mon poste' : 'Choisissez votre poste') + '</button>' +
+        if (radioSvc) radio = '<div class="svc-radio">📍 <b>Poste · ' + escH(radioSvc.poste_nom || '') + '</b></div>';
+        else radio = '<div class="svc-radio warn">📍 <b>Indiquer mon poste</b><br>Votre poste n\u2019a pas pu être enregistré (réseau ?). Choisissez-le à nouveau.' + postesGrid() +
+          '<button type="button" class="svc-start" id="svc-radio-btn"' + (pick && !radioBusy ? '' : ' disabled') + '>' + (radioBusy ? 'Enregistrement…' : pick ? '✓ Valider mon poste' : 'Choisissez votre poste') + '</button>' +
           (radioErr ? '<div class="svc-err2">' + escH(radioErr) + '</div>' : '') + '</div>';
       }
       zone.innerHTML = '<div class="svc-started"><span class="ic">🟢</span><span><b>Vous êtes en service</b>Depuis ' + heure(debut) + '. Pensez à votre fin de service en partant.</span></div>' + radio;
@@ -1737,7 +1739,7 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
         '<button type="button" class="svc-start" id="svc-start-btn"' + (withPostes && !chosen ? ' disabled' : '') + '>' +
           (withPostes ? (chosen ? '✅ Je prends mon service · ' + escH(chosen.nom) : 'Choisissez votre poste') : '✅ Je prends mon service') + '</button>' +
         (radioErr ? '<div class="svc-err2">' + escH(radioErr) + '</div>' : '') +
-        '<div class="svc-start-note">Après avoir lu les consignes et pris le véhicule si besoin.' + (withPostes ? ' Le poste choisi vous connecte à la radio.' : '') + '</div>';
+        '<div class="svc-start-note">Après avoir lu les consignes et pris le véhicule si besoin.' + '' + '</div>';
       document.getElementById('svc-start-btn').onclick = startService;
       bindPostes();
     }
@@ -1754,13 +1756,13 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
       const { data, error } = await Promise.race([req, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]);
       if (error) {
         if (String(error.message || '').includes('POSTE_OCCUPE')) { radioErr = String(error.message).replace(/^.*POSTE_OCCUPE:\s*/, '') + '. Choisissez un autre poste.'; pick = null; res = 'occupe'; await loadPostes(id); }
-        else radioErr = 'Poste radio non enregistré (pas de réseau ?). Réessayez dans un instant.';
+        else radioErr = 'Poste non enregistré (pas de réseau ?). Réessayez dans un instant.';
       } else {
         radioSvc = Array.isArray(data) ? data[0] : data;
         localStorage.setItem(LS_RADIO, JSON.stringify(radioSvc)); radioErr = ''; res = 'ok';
         if (typeof window.rdzRadioMenuReload === 'function') window.rdzRadioMenuReload();   // SOS, pastille, lecture auto
       }
-    } catch(e) { radioErr = 'Poste radio non enregistré (pas de réseau ?). Réessayez dans un instant.'; }
+    } catch(e) { radioErr = 'Poste non enregistré (pas de réseau ?). Réessayez dans un instant.'; }
     if (alone) { radioBusy = false; renderStart(lastState, lastDebut); }
     return res;
   }
@@ -1803,7 +1805,7 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
     if (!window.confirm(msg)) { renderStart('off'); return; }
     // v6.8 : poste radio d'abord (s'il est refusé car déjà pris, le service n'est pas ouvert).
     if (postes && postes.length && pick) {
-      if (btn) { btn.disabled = true; btn.textContent = 'Connexion à la radio…'; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
       const r = await takeRadio(false);
       if (r === 'occupe') { renderStart('off'); return; }
     }
