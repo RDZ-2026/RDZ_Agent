@@ -1,3 +1,4 @@
+<!-- RDZ · supervision-bibliotheque · v3.1 · 2026-12-16 · boutons sur fond clair (Nouveau comptage/filtrage, Générer le rapport, Voir / imprimer, Imprimer, Fermer l'aperçu) de nouveau lisibles : classes btn-act / btn-act-sec, bloc rdz-harmonisation inchangé. -->
 <!-- RDZ · supervision-bibliotheque · v3 · 2026-12-16 · boutons « ➕ Nouveau comptage » / « ➕ Nouveau filtrage » : la supervision peut créer un rapport bibliothèque (même formulaire que ✏️ Modifier, champs vides, date et heure du moment préremplies, poste « IHEID - MDP »). Insertion dans bibliotheque_comptages / bibliotheque_filtrages, id généré par la base, sans photo. -->
 <!-- RDZ · supervision-bibliotheque · 2026-10-10 · correctif heure de Genève : la date proposée/enregistrée était la date UTC (toISOString) — entre minuit et 2 h du matin, le rapport était daté de la VEILLE. Désormais date locale (ymdLocal). -->
 <!-- RDZ · supervision-bibliotheque · v2 · 2026-08-06 -->
@@ -216,6 +217,14 @@
 }
 </style>
 
+<style id="rdz-boutons-contenu">
+  /* v3.1 · 2026-12-16 — boutons hors en-tête (fond clair) : le bloc rdz-harmonisation
+     force .btn-nav en blanc transparent (prévu pour l'en-tête foncé) → illisibles ici. */
+  .btn-nav.btn-act{background:var(--rdz-red)!important;border:1px solid var(--rdz-red-dark)!important;color:#fff!important}
+  .btn-nav.btn-act:hover{background:var(--rdz-red-dark)!important}
+  .btn-nav.btn-act-sec{background:#fff!important;border:1px solid var(--rdz-border)!important;color:var(--rdz-gray)!important}
+  .btn-nav.btn-act-sec:hover{background:#f3f3f3!important}
+</style>
 </head>
 <body>
 
@@ -253,8 +262,8 @@
       <span class="tlabel">Du</span><input type="date" class="tsel" id="f-debut" onchange="renderList()">
       <span class="tlabel">Au</span><input type="date" class="tsel" id="f-fin" onchange="renderList()">
       <span style="margin-left:auto;font-size:12px;color:var(--rdz-gray)" id="list-count"></span>
-      <button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="openEditModal('comptage', null)">➕ Nouveau comptage</button>
-      <button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="openEditModal('filtrage', null)">➕ Nouveau filtrage</button>
+      <button class="btn-nav btn-act" onclick="openEditModal('comptage', null)">➕ Nouveau comptage</button>
+      <button class="btn-nav btn-act" onclick="openEditModal('filtrage', null)">➕ Nouveau filtrage</button>
     </div>
     <div id="list-wrap"><div class="state-msg">⏳ Chargement…</div></div>
   </div>
@@ -272,7 +281,7 @@
       <span class="tlabel">Date de référence</span>
       <input type="date" class="tsel" id="s-date">
       <label class="tchk"><input type="checkbox" id="s-client"> Rapport client (diffusion externe)</label>
-      <button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="genererRapport()">📊 Générer le rapport</button>
+      <button class="btn-nav btn-act" onclick="genererRapport()">📊 Générer le rapport</button>
     </div>
     <div id="stats-wrap"><div class="state-msg">Choisis une période puis clique "Générer le rapport".</div></div>
   </div>
@@ -286,9 +295,9 @@
 <!-- APERÇU RAPPORT INDIVIDUEL (ancien format ronde) -->
 <div class="rpwrap" id="ind-wrap" style="max-width:800px;margin:20px auto;display:none">
   <div class="rpwrap-toolbar">
-    <button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="window.print()">🖨 Imprimer</button>
+    <button class="btn-nav btn-act" onclick="window.print()">🖨 Imprimer</button>
     <div style="flex:1"></div>
-    <button class="btn-nav" style="background:#fff;border-color:var(--rdz-border);color:var(--rdz-gray)" onclick="closeIndView()">✕ Fermer l'aperçu</button>
+    <button class="btn-nav btn-act-sec" onclick="closeIndView()">✕ Fermer l'aperçu</button>
   </div>
   <div id="ind-content"></div>
 </div>
@@ -296,9 +305,9 @@
 <!-- APERÇU RAPPORT DE SYNTHÈSE (gabarit visuel complet) -->
 <div class="rpwrap" id="rp-wrap">
   <div class="rpwrap-toolbar">
-    <button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="window.print()">🖨 Imprimer</button>
+    <button class="btn-nav btn-act" onclick="window.print()">🖨 Imprimer</button>
     <div style="flex:1"></div>
-    <button class="btn-nav" style="background:#fff;border-color:var(--rdz-border);color:var(--rdz-gray)" onclick="closeRpView()">✕ Fermer l'aperçu</button>
+    <button class="btn-nav btn-act-sec" onclick="closeRpView()">✕ Fermer l'aperçu</button>
   </div>
   <div id="rp-content"></div>
 </div>
@@ -826,7 +835,7 @@ async function genererRapport(){
     </div>
   </div>`;
 
-  wrap.innerHTML = `<button class="btn-nav" style="background:var(--rdz-red);border-color:var(--rdz-red-dark);color:#fff" onclick="showRpPreview()">👁️ Voir / imprimer le rapport</button>`;
+  wrap.innerHTML = `<button class="btn-nav btn-act" onclick="showRpPreview()">👁️ Voir / imprimer le rapport</button>`;
   window._lastReportHtml = html;
 }
 
