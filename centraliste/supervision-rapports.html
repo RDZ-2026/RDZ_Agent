@@ -1,3 +1,4 @@
+<!-- v41 · 2026-12-16 · Modifier : date ET heure de l'événement modifiables (rapport standard / personnalisé : date_rapport + heure_rapport ; alarme : date + heure de l'alarme = created_at). Pour corriger un rapport daté du lendemain (ex. saisi le 25 à 00:05 pour un événement du 24 à 23:50). Le correctif « avant 2 h » de rapportTs ne s'applique plus qu'aux rapports enregistrés avant le 11.10.2026. -->
 <!-- v40 · 2026-11-25 · nouveaux types de question des rapports personnalisés : 📷 Photo (valeur = liste d'id journal_photos, affichée « n photo(s) » — les images restent dans la galerie du rapport), 📅 Date (affichée JJ.MM.AAAA), 🔢 Nombre. « Modifier » : réponse Photo en lecture seule (ses id ne sont jamais effacés), Date en sélecteur de date, Nombre relu comme vrai nombre. -->
 <!-- v39 · 2026-10-30 · Modifier : ordre des photos réglable par glisser-déposer (ordinateur) ou flèches ◀ ▶ (tablette / téléphone), numéro affiché sur chaque vignette. Enregistré aussitôt dans journal_photos.ordre ; le détail, l'impression/PDF et l'export suivent cet ordre. Les photos jamais réordonnées restent dans l'ordre d'avant. Nécessite migration-ordre-photos.sql. -->
 <!-- v38 · 2026-10-23 · Modifier : Site, Activité et Localisation deviennent des menus déroulants, mêmes listes que côté agent (sites actifs ; journal_activites et journal_localisations du site, + communes à tous les sites) ; changer le site recharge les deux autres listes et met aussi à jour site_id. Une valeur actuelle absente des listes reste affichée et conservée. Rien d'autre ne change (aucun CSS ajouté). -->
@@ -1012,7 +1013,9 @@ function rapportTs(raw){
       // l'enregistrement mais ≠ date locale → on remet le bon jour (+1).
       if(raw.created_at && hh < 2){
         const ca = new Date(raw.created_at);
-        if(raw.date_rapport === ca.toISOString().slice(0,10) && raw.date_rapport !== localYMD(ca)) dt.setDate(dt.getDate()+1);
+        // v41 : uniquement les rapports enregistrés avant le correctif (sinon une date
+        // corrigée à la main via « Modifier » pourrait être décalée d'un jour).
+        if(ca < new Date(2026, 9, 11) && raw.date_rapport === ca.toISOString().slice(0,10) && raw.date_rapport !== localYMD(ca)) dt.setDate(dt.getDate()+1);
       }
       return dt.toISOString();
     }
@@ -1887,8 +1890,16 @@ function renderEditForm(r){
         if(selHtml) return `<div class="efield"><label>${esc(f.l)}</label>${selHtml}</div>`;
         return `<div class="efield"><label>${esc(f.l)}</label><input type="text" id="ef-${f.k}" value="${esc(val)}"></div>`;
       }).join('')}
+      ${r.kind==='standard' ? `
+      <div class="efield" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">
+        <div><label>Date de l'événement</label><input type="date" id="ef-date_evt" value="${esc(r.ts ? localYMD(r.ts) : '')}"></div>
+        <div><label>Heure de l'événement</label><input type="time" id="ef-heure_evt" value="${esc(hhmmFromISO(r.ts))}"></div>
+      </div>` : ''}
       ${(isNewFormatAlarme(r) || isCustomTypeReport(r)) ? renderReponsesEditHtml(r) : ''}
       ${r.kind==='alarme' ? `
+      <div class="efield">
+        <label>Date de l'alarme</label><input type="date" id="ef-date_alarme" value="${esc(r.ts ? localYMD(r.ts) : '')}">
+      </div>
       <div class="efield" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
         <div><label>Heure alarme</label><input type="time" id="ef-heure_alarme" value="${esc(hhmmFromISO(r.ts))}"></div>
         <div><label>Arrivée sur site</label><input type="time" id="ef-heure_arrivee" value="${esc(r.raw.heure_arrivee||'')}"></div>
@@ -1990,17 +2001,23 @@ async function saveEdit(id){
   // Retour Laurent 2026-08-16 : les 3 horaires du bandeau alarme (heure
   // alarme / arrivée sur site / fin d'intervention) doivent rester
   // modifiables depuis cet écran. Heure alarme = composante horaire de
-  // created_at (on ne touche pas à la date) ; arrivée/fin = colonnes texte
+  // created_at (v41 : la date aussi est modifiable, champ « Date de l'alarme ») ; arrivée/fin = colonnes texte
   // "HH:MM" indépendantes.
   let newCreatedAt;
   if(r.kind==='alarme'){
     const hAlarmeEl = document.getElementById('ef-heure_alarme');
     const hArriveeEl = document.getElementById('ef-heure_arrivee');
     const hFinEl = document.getElementById('ef-heure_fin');
-    if(hAlarmeEl && hAlarmeEl.value){
-      const [hh,mm] = hAlarmeEl.value.split(':').map(Number);
-      const base = r.raw.created_at ? new Date(r.raw.created_at) : new Date();
-      if(!isNaN(hh) && !isNaN(mm)){
+    const dAlarmeEl = document.getElementById('ef-date_alarme');
+    const oldYMD = r.ts ? localYMD(r.ts) : '', oldHM = hhmmFromISO(r.ts);
+    const newYMD = (dAlarmeEl && dAlarmeEl.value) || oldYMD;
+    const newHM = (hAlarmeEl && hAlarmeEl.value) || oldHM;
+    if((newYMD !== oldYMD || newHM !== oldHM) && newYMD && newHM){
+      // v41 : date + heure de l'alarme (heure locale) → created_at
+      const [y,mo,d] = newYMD.split('-').map(Number);
+      const [hh,mm] = newHM.split(':').map(Number);
+      const base = new Date(y, (mo||1)-1, d||1);
+      if(!isNaN(base.getTime()) && !isNaN(hh) && !isNaN(mm)){
         base.setHours(hh, mm, 0, 0);
         newCreatedAt = base.toISOString();
         payload.created_at = newCreatedAt;
@@ -2008,6 +2025,17 @@ async function saveEdit(id){
     }
     if(hArriveeEl) payload.heure_arrivee = hArriveeEl.value || null;
     if(hFinEl) payload.heure_fin = hFinEl.value || null;
+  }
+  // v41 — date / heure de l'événement (rapport standard ou personnalisé).
+  // N'écrit date_rapport / heure_rapport que si l'une des deux a changé.
+  if(r.kind==='standard'){
+    const dEl = document.getElementById('ef-date_evt'), hEl = document.getElementById('ef-heure_evt');
+    const oldYMD = r.ts ? localYMD(r.ts) : '', oldHM = hhmmFromISO(r.ts);
+    const newYMD = (dEl && dEl.value) || oldYMD, newHM = (hEl && hEl.value) || oldHM;
+    if((newYMD !== oldYMD || newHM !== oldHM) && newYMD && newHM){
+      payload.date_rapport = newYMD;
+      payload.heure_rapport = newHM;
+    }
   }
   // v21 — légendes de photos modifiées mais pas encore enregistrées
   const lgEls = Array.from(document.querySelectorAll('.ef-photo-lg'));
@@ -2021,6 +2049,8 @@ async function saveEdit(id){
     if(error) throw error;
     Object.assign(r.raw, payload);
     if(newCreatedAt) r.ts = newCreatedAt;
+    if(payload.date_rapport !== undefined) r.ts = rapportTs(r.raw); // v41
+    if(newCreatedAt || payload.date_rapport !== undefined) allReports.sort((a,b)=> new Date(b.ts) - new Date(a.ts));
     if(payload.site_nom !== undefined) r.site = payload.site_nom || '';
     toast('✅ Rapport modifié');
     closeModal();
