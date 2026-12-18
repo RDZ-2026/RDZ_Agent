@@ -1,4 +1,4 @@
-<!-- RDZ · prise-de-poste · v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
+<!-- RDZ · prise-de-poste · v4.10 · 2026-12-18 · consignes : lien « 📎 » vers le PDF joint à la consigne (ex. ordre de service), s'il y en a un. v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
      v4.6 · 2026-11-27 · retour au contenu de la v4.4 : le bloc « Consignes permanentes » de la v4.5 est retiré (les consignes de l'hôpital sont dans Mémo sites).
      v4.4 · 2026-11-04 · radio réactivée (RADIO_ACTIVE = true) : le bloc du haut s'appelle désormais « 📻 Mon poste radio » pour ne pas se confondre avec « ✅ Je prends mon service » (services_agents) en bas de page.
      v4.3 · 2026-10-19 · + bouton « Je prends mon service » en bas de page : ouvre un service (table services_agents, RDZSync, hors réseau OK) → voyant vert à côté du nom dans mobile.html ; avertit si des consignes du site ne sont pas encore validées. Nécessite migration-services-agents.sql.
@@ -58,6 +58,7 @@
   /* CONSIGNES */
   .cons-card { padding: 12px 14px; border-bottom: 1px solid var(--rdz-border); display: flex; gap: 9px; align-items: flex-start; }
   .cons-card:last-child { border-bottom: none; }
+  .cons-pdf { display: inline-flex; align-items: center; gap: 5px; margin: 2px 0 7px; padding: 6px 10px; font-size: 13px; font-weight: 700; color: #8B1A1A; background: #f5e8e8; border-radius: 3px; text-decoration: none; }
   .dot-green { width: 8px; height: 8px; border-radius: 50%; background: #1e5c2e; margin-top: 5px; flex-shrink: 0; }
   .cons-text { font-size: 13px; color: var(--rdz-black); line-height: 1.5; margin-bottom: 5px; white-space: pre-wrap; }
   .cons-dates { display: flex; gap: 7px; flex-wrap: wrap; font-size: 10px; color: var(--rdz-gray); font-weight: 600; }
@@ -494,6 +495,7 @@ function consCard(c, badge) {
       ${c.titre ? `<div class="cons-title">${escHtml(c.titre)}</div>` : ''}
       ${c.rubrique ? `<div class="cons-rub">${escHtml(c.rubrique)}</div>` : ''}
       <div class="cons-text">${escHtml(c.texte)}</div>
+      ${c.pdf_url ? `<a class="cons-pdf" href="${escHtml(c.pdf_url)}" target="_blank" rel="noopener">📎 ${escHtml(c.pdf_nom || 'Document PDF')}</a>` : ''}
       <div class="cons-dates">
         ${badge ? `<span class="badge-new">${badge}</span>` : ''}
         <span>📅 Dès le ${fmt(c.date_debut)}</span>
