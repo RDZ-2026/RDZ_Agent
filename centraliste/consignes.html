@@ -1,4 +1,4 @@
-<!-- RDZ · consignes · v3 · 2026-11-27 · champs facultatifs « Titre » et « Rubrique » (colonnes consignes.titre / consignes.rubrique, migration-consignes-titre-rubrique.sql) : utiles pour les longues consignes permanentes (ex. hôpital), affichés dans la liste, l'impression et la prise de poste. v2 · 2026-08-08 -->
+<!-- RDZ · consignes · v4 · 2026-12-18 · pièce jointe PDF facultative par consigne (ex. ordre de service) : bucket Storage « consignes-pdf », colonnes consignes.pdf_url / pdf_nom / pdf_path (migration-consignes-pdf.sql) ; lien « 📎 » dans la liste, mention dans l'impression ; remplacement/retrait en modification, fichier supprimé avec la consigne. v3 · 2026-11-27 · champs facultatifs « Titre » et « Rubrique » (colonnes consignes.titre / consignes.rubrique, migration-consignes-titre-rubrique.sql) : utiles pour les longues consignes permanentes (ex. hôpital), affichés dans la liste, l'impression et la prise de poste. v2 · 2026-08-08 -->
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -102,6 +102,12 @@
 
     /* MODAL SITE */
     .modal-sm { max-width: 400px; }
+    .pdf-box { border: 1px dashed var(--rdz-border); border-radius: 2px; padding: 10px 12px; background: #faf9f7; }
+    .pdf-cur { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+    .pdf-cur a { color: var(--rdz-red); font-weight: 700; text-decoration: none; word-break: break-all; }
+    .pdf-cur button { margin-left: auto; padding: 3px 8px; font-size: 11px; border: 1px solid var(--rdz-border); background: #fff; border-radius: 2px; cursor: pointer; }
+    .pdf-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 4px 9px; font-size: 12px; font-weight: 700; color: var(--rdz-red); background: var(--rdz-red-light); border-radius: 2px; text-decoration: none; }
+    .pdf-link:hover { text-decoration: underline; }
 
     /* PRINT */
 
@@ -336,6 +342,14 @@
       <label>Texte de la consigne</label>
       <textarea id="f-text" placeholder="Décrivez la consigne avec précision…"></textarea>
     </div>
+    <div class="field">
+      <label>Document PDF joint <span style="font-weight:normal;text-transform:none">(facultatif — ex. ordre de service)</span></label>
+      <div class="pdf-box">
+        <div class="pdf-cur" id="pdf-cur" style="display:none"></div>
+        <input type="file" id="f-pdf" accept="application/pdf,.pdf" onchange="onPdfPick(this)">
+        <div class="field-hint">Un seul PDF par consigne, 15 Mo maximum.</div>
+      </div>
+    </div>
     <div class="field-row">
       <div class="field">
         <label>Date de début</label>
@@ -393,6 +407,11 @@ let sites = [];
 let consignes = [];
 let viewMode = 'all';
 let editId = null;
+// v4 : pièce jointe PDF
+const PDF_BUCKET = 'consignes-pdf';
+const PDF_MAX = 15 * 1024 * 1024;
+let pdfFile = null;      // nouveau fichier choisi dans la fenêtre
+let pdfRemove = false;   // retrait demandé du PDF existant (modification)
 
 // ─── UTILS ──────────────────────────────────────────────────────────────────
 function serviceDate(d){ d = d ? new Date(d) : new Date(); d = new Date(d.getTime() - (6*60+30)*60000); const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), j=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${j}`; } /* Journée de service RDZ : 06:30 -> 06:29 le lendemain */
@@ -486,6 +505,7 @@ function render() {
             ${c.titre ? `<div style="font-weight:700;font-size:14px;margin-bottom:2px">${escTxt(c.titre)}</div>` : ''}
             ${c.rubrique ? `<div style="font-size:11px;color:var(--rdz-gray);margin-bottom:4px">${escTxt(c.rubrique)}</div>` : ''}
             <div class="card-text">${c.texte}</div>
+            ${c.pdf_url ? `<a class="pdf-link" href="${escTxt(c.pdf_url)}" target="_blank" rel="noopener">📎 ${escTxt(c.pdf_nom || 'Document PDF')}</a>` : ''}
             <div class="card-dates">
               <span>📅 Dès le ${fmt(c.date_debut)}</span>
               ${c.date_fin
@@ -525,6 +545,7 @@ function openAdd() {
   document.getElementById('f-start').value = today();
   document.getElementById('f-end').value = '';
   document.getElementById('f-site').innerHTML = sites.map(s => `<option value="${s.id}">${s.nom}</option>`).join('');
+  resetPdfField(null);
   document.getElementById('modal-consigne').classList.add('open');
 }
 
@@ -540,6 +561,7 @@ function openEdit(id) {
   document.getElementById('f-end').value = c.date_fin || '';
   document.getElementById('f-site').innerHTML = sites.map(s =>
     `<option value="${s.id}"${s.id === c.site_id ? ' selected' : ''}>${s.nom}</option>`).join('');
+  resetPdfField(c);
   document.getElementById('modal-consigne').classList.add('open');
 }
 
@@ -549,6 +571,57 @@ function fillRubriques() {
   document.getElementById('rub-list').innerHTML = r.map(x => `<option value="${escTxt(x)}">`).join('');
 }
 function escTxt(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+
+// ─── PIÈCE JOINTE PDF (v4) ──────────────────────────────────────────────────
+function resetPdfField(c) {
+  pdfFile = null; pdfRemove = false;
+  document.getElementById('f-pdf').value = '';
+  showPdfCur(c && c.pdf_url ? c : null);
+}
+function showPdfCur(c) {
+  const box = document.getElementById('pdf-cur');
+  if (pdfFile) {
+    box.style.display = 'flex';
+    box.innerHTML = `📎 <span>${escTxt(pdfFile.name)} <em style="color:var(--rdz-gray)">(à enregistrer)</em></span><button type="button" onclick="clearPdfPick()">Annuler</button>`;
+  } else if (c && !pdfRemove) {
+    box.style.display = 'flex';
+    box.innerHTML = `📎 <a href="${escTxt(c.pdf_url)}" target="_blank" rel="noopener">${escTxt(c.pdf_nom || 'Document.pdf')}</a><button type="button" onclick="removeCurPdf()">Retirer</button>`;
+  } else if (c && pdfRemove) {
+    box.style.display = 'flex';
+    box.innerHTML = `<span style="color:var(--rdz-gray)">PDF retiré (effectif à l'enregistrement)</span><button type="button" onclick="pdfRemove=false;showPdfCur(currentEditCons())">Annuler</button>`;
+  } else {
+    box.style.display = 'none'; box.innerHTML = '';
+  }
+}
+function currentEditCons() { return editId ? consignes.find(x => x.id === editId) : null; }
+function onPdfPick(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+  if (!isPdf) { alert('Seuls les fichiers PDF sont acceptés.'); input.value = ''; return; }
+  if (f.size > PDF_MAX) { alert('Le PDF dépasse 15 Mo.'); input.value = ''; return; }
+  pdfFile = f;
+  showPdfCur(currentEditCons());
+}
+function clearPdfPick() {
+  pdfFile = null;
+  document.getElementById('f-pdf').value = '';
+  const c = currentEditCons();
+  showPdfCur(c && c.pdf_url ? c : null);
+}
+function removeCurPdf() { pdfRemove = true; showPdfCur(currentEditCons()); }
+async function uploadPdf(siteId, file) {
+  const safe = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'document.pdf';
+  const path = `${siteId}/${Date.now()}_${safe}`;
+  const { error } = await sb.storage.from(PDF_BUCKET).upload(path, file, { contentType: 'application/pdf', upsert: false });
+  if (error) throw new Error('Envoi du PDF impossible : ' + error.message);
+  const { data } = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
+  return { pdf_url: data.publicUrl, pdf_nom: file.name, pdf_path: path };
+}
+async function deletePdfFile(path) {
+  if (!path) return;
+  try { await sb.storage.from(PDF_BUCKET).remove([path]); } catch (e) { console.warn('PDF non supprimé du stockage', e); }
+}
 
 function closeModal() {
   document.getElementById('modal-consigne').classList.remove('open');
@@ -569,20 +642,31 @@ async function save() {
   setSaveStatus('saving', 'Enregistrement…');
 
   try {
+    // v4 : les colonnes PDF ne sont envoyées que si un PDF est ajouté/retiré
+    let pdfPatch = {};
+    if (pdfFile) {
+      setSaveStatus('saving', 'Envoi du PDF…');
+      pdfPatch = await uploadPdf(site_id, pdfFile);
+    } else if (pdfRemove) {
+      pdfPatch = { pdf_url: null, pdf_nom: null, pdf_path: null };
+    }
     if (editId) {
+      const old = consignes.find(x => x.id === editId) || {};
       const { error } = await sb.from('consignes')
-        .update({ site_id, texte, date_debut, date_fin, titre, rubrique })
+        .update({ site_id, texte, date_debut, date_fin, titre, rubrique, ...pdfPatch })
         .eq('id', editId);
-      if (error) throw error;
+      if (error) { if (pdfPatch.pdf_path) await deletePdfFile(pdfPatch.pdf_path); throw error; }
+      if ((pdfFile || pdfRemove) && old.pdf_path && old.pdf_path !== pdfPatch.pdf_path) await deletePdfFile(old.pdf_path);
       const idx = consignes.findIndex(x => x.id === editId);
-      if (idx >= 0) consignes[idx] = { ...consignes[idx], site_id, texte, date_debut, date_fin, titre, rubrique };
+      if (idx >= 0) consignes[idx] = { ...consignes[idx], site_id, texte, date_debut, date_fin, titre, rubrique, ...pdfPatch };
     } else {
       const { data, error } = await sb.from('consignes')
-        .insert({ site_id, texte, date_debut, date_fin, titre, rubrique })
+        .insert({ site_id, texte, date_debut, date_fin, titre, rubrique, ...pdfPatch })
         .select().single();
-      if (error) throw error;
+      if (error) { if (pdfPatch.pdf_path) await deletePdfFile(pdfPatch.pdf_path); throw error; }
       consignes.push(data);
     }
+    pdfFile = null; pdfRemove = false;
     setSaveStatus('saved', 'Sauvegardé ✓');
     setTimeout(() => setSaveStatus('', 'Connecté'), 3000);
     closeModal();
@@ -600,8 +684,10 @@ async function save() {
 async function del(id) {
   if (!confirm('Supprimer cette consigne ?')) return;
   setSaveStatus('saving', 'Suppression…');
+  const gone = consignes.find(c => c.id === id);
   const { error } = await sb.from('consignes').delete().eq('id', id);
   if (error) { setSaveStatus('error', 'Erreur'); alert(error.message); return; }
+  if (gone && gone.pdf_path) await deletePdfFile(gone.pdf_path);
   consignes = consignes.filter(c => c.id !== id);
   setSaveStatus('saved', 'Supprimé ✓');
   setTimeout(() => setSaveStatus('', 'Connecté'), 3000);
@@ -688,7 +774,7 @@ function showPrint() {
       const bg = i % 2 === 0 ? '#ffffff' : '#faf9f7';
       html += `<tr style="background:${bg};-webkit-print-color-adjust:exact;print-color-adjust:exact">
         <td style="padding:7px 8px;font-size:10px;font-weight:700;color:#9a9a9a;border-right:1px solid #e5e2dd;text-align:center;vertical-align:top">${String(i + 1).padStart(2, '0')}</td>
-        <td style="padding:7px 10px;font-size:11px;color:#1a1a1a;line-height:1.55;border-right:1px solid #e5e2dd;white-space:pre-wrap">${c.titre ? `<strong>${escHtml(c.titre)}</strong>${c.rubrique ? ` <span style="color:#6b6b6b;font-size:10px">— ${escHtml(c.rubrique)}</span>` : ''}\n` : ''}${escHtml(c.texte)}</td>
+        <td style="padding:7px 10px;font-size:11px;color:#1a1a1a;line-height:1.55;border-right:1px solid #e5e2dd;white-space:pre-wrap">${c.titre ? `<strong>${escHtml(c.titre)}</strong>${c.rubrique ? ` <span style="color:#6b6b6b;font-size:10px">— ${escHtml(c.rubrique)}</span>` : ''}\n` : ''}${escHtml(c.texte)}${c.pdf_url ? `\n<span style="color:#8B1A1A;font-size:10px;font-weight:700">📎 Document joint : ${escHtml(c.pdf_nom || 'PDF')}</span>` : ''}</td>
         <td style="padding:7px 8px;font-size:10px;color:#5a5a5a;text-align:center;vertical-align:top;border-right:1px solid #e5e2dd;white-space:nowrap">${fmt(c.date_debut)}</td>
         <td style="padding:7px 8px;font-size:10px;text-align:center;vertical-align:top;white-space:nowrap;${c.date_fin ? 'color:#5a5a5a' : 'color:#8B1A1A;font-weight:700'}">${c.date_fin ? fmt(c.date_fin) : '—'}</td>
       </tr>`;
