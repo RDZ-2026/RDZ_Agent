@@ -7,7 +7,11 @@
 <title>RDZ — Board vestiaire</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!--
-  RDZ · board-vestiaire · v1 · 2026-10-28 — tableau de bord DIRECTION du vestiaire (dossier /direction/).
+  RDZ · board-vestiaire · v2 · 2026-12-21 — tableau de bord DIRECTION du vestiaire (dossier /direction/).
+  v2 : clic sur un bon de commande → détail (lignes, commentaire/initiales, statut, reçu/reste) ;
+       nouvelle section Inventaires (choix d'un inventaire par date, écarts, corrigé ou non dans le stock) ;
+       clic sur une ligne de l'historique → détail (bon lié pour une commande, inventaire complet pour un inventaire) ;
+       tri par clic sur les en-têtes : Vêtements distribués (agent / pièces / valeur) et Demandes (date / agent / demande / motif / stock / suivi).
   Lit : stock_vestiaire_items, stock_tailles, stock_dotations, stock_agents, stock_historique (module vestiaire),
   fonction stock_demandes_list, et dans le stockage journal-photos : vestiaire/config, lieux, demandes, commandes.
   LECTURE SEULE : cette page n'écrit rien (ni tables, ni fichiers).
@@ -58,7 +62,19 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 #tip{position:fixed;pointer-events:none;background:var(--navy);color:#fff;font-size:12px;padding:7px 10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.2);z-index:999;display:none;max-width:280px;line-height:1.45}
 .foot{color:var(--muted);font-size:11.5px;text-align:center;margin-top:30px}
 @media(max-width:700px){.top-in{flex-wrap:wrap;gap:8px 10px;padding:10px 12px}.top .t{flex:1 1 calc(100% - 110px)}.top .n{font-size:14px}.tb{font-size:11.5px;padding:7px 9px}.tb.pr{display:none}main{padding:14px 12px 50px}.kpi b{font-size:21px}}
-@media print{.top{position:static}.filters,.tb{display:none}.tscroll{max-height:none}}
+tr.click{cursor:pointer}tr.click:hover td{background:#f2f7fc}
+.t th.s{cursor:pointer;user-select:none}.t th.s:hover{color:var(--ink)}.t th.s .ar{opacity:.35;margin-left:3px}.t th.s.on{color:var(--ink)}.t th.s.on .ar{opacity:1;color:var(--series-1)}
+.ov{position:fixed;inset:0;background:rgba(16,32,51,.5);z-index:300;display:flex;align-items:flex-start;justify-content:center;padding:36px 12px;overflow:auto}
+.modal{background:#fff;border-radius:14px;max-width:900px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden}
+.modal .mh{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);background:#f7f9fb}
+.modal .mh b{font-size:16px;flex:1}.modal .x{background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);line-height:1}
+.modal .mb{padding:16px 18px}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.info>div{background:#f7f9fb;border:1px solid var(--line);border-radius:10px;padding:9px 11px}.info>div>span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}.info>div>b{font-size:13.5px}.info .pill{white-space:normal}
+.com{background:var(--info-l);color:var(--info);border-radius:10px;padding:11px 13px;margin-bottom:14px;white-space:pre-wrap}.com span{display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
+.h4{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 8px}
+.pos{color:var(--ok);font-weight:700}.neg{color:var(--bad);font-weight:700}
+@media print{.top{position:static}.filters,.tb{display:none}.tscroll{max-height:none}.ov{position:static;background:none;padding:0}body.mo main,body.mo .top,body.mo #tip,.modal .mh button{display:none}.modal{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -108,13 +124,127 @@ function mvBlock(ev,types){const f=mvFilter(ev);const by={};f.forEach(e=>{by[e.t
     <input class="fi" placeholder="🔍 Article, agent, lieu…" value="${esc(MV.q)}" onchange="MV.q=this.value;draw()" style="flex:1;min-width:180px"><button class="btn g" onclick="mvCsv()">⬇ Export CSV</button></div>
   <div class="grid2" style="padding:0"><div>${bars(Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([l,v])=>({l,v,tip:l+' : '+nf(v)+' pièce(s) sur la période'})),v=>nf(v)+' pcs','Aucun mouvement sur la période.')}</div><div class="mut pad">Quantités déplacées par type de mouvement sur la période choisie. Survolez une barre pour le détail.</div></div>
   <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th class="r">Qté</th><th>Agent / par</th><th>Détail</th></tr></thead><tbody>
-  ${f.slice(0,500).map(e=>`<tr><td style="white-space:nowrap">${fDT(e.d)}</td><td style="white-space:nowrap">${esc(e.t)}</td><td>${esc(e.x)}</td><td class="r">${e.n==null?'':nf(e.n)}</td><td>${esc(e.who||'')}</td><td class="mut">${esc(e.s||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Aucun mouvement.</td></tr>'}</tbody></table></div></div>`;}
+  ${(window.EVF=f.slice(0,500)).map((e,i)=>`<tr class="click" onclick="mvOpen(${i})" title="Cliquer pour le détail"><td style="white-space:nowrap">${fDT(e.d)}</td><td style="white-space:nowrap">${esc(e.t)}</td><td>${esc(e.x)}</td><td class="r">${e.n==null?'':nf(e.n)}</td><td>${esc(e.who||'')}</td><td class="mut">${esc(e.s||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Aucun mouvement.</td></tr>'}</tbody></table></div></div>`;}
 function mvCsv(){csv('mouvements',[['Date','Mouvement','Article','Quantité','Agent / par','Détail']].concat(mvFilter(window.EV||[]).map(e=>[fDT(e.d),e.t,e.x,e.n,e.who,e.s])));}
 function bonsBlock(B){const C=B.filter(enCours);const y=new Date().getFullYear();const yr=B.filter(b=>b.statut!=='annulee'&&new Date(b.cree_le).getFullYear()===y);
-  return `<div class="card"><h3>Commandes en cours <small>${C.length} bon(s) · reste à recevoir ${chf(sum(C,bonReste))} · commandé en ${y} : ${chf(sum(yr,bonTotal))}</small></h3>
+  const bi=b=>B.indexOf(b);const comS=b=>{const c=pick(b,COMK);return c?`<div class="mut" title="${esc(c)}">💬 ${esc(String(c).length>40?String(c).slice(0,40)+'…':c)}</div>`:'';};
+  return `<div class="card"><h3>Commandes en cours <small>${C.length} bon(s) · reste à recevoir ${chf(sum(C,bonReste))} · commandé en ${y} : ${chf(sum(yr,bonTotal))} · cliquez sur un bon pour le détail</small></h3>
   <div class="tscroll"><table class="t"><thead><tr><th>N°</th><th>Fournisseur</th><th>Créé le</th><th>Lignes</th><th>Statut</th><th class="r">Total</th><th class="r">Reste à recevoir</th></tr></thead><tbody>
-  ${C.map(b=>`<tr><td><b>${esc(b.numero)}</b></td><td>${esc(b.fournisseur||'—')}</td><td>${fD(b.cree_le)}<div class="mut">${esc(b.cree_par||'')}</div></td><td class="mut">${(b.lignes||[]).map(x=>x.qte+' × '+esc(x.art)+(x.taille?' '+esc(x.taille):'')+(x.recu?' ('+x.recu+' reçu)':'')).join('<br>')}</td><td>${stPill(b)}${b.valide_par?`<div class="mut">validé par ${esc(b.valide_par)}</div>`:''}</td><td class="r">${chf(bonTotal(b))}</td><td class="r">${chf(bonReste(b))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Aucune commande en cours.</td></tr>'}</tbody></table></div>
-  ${B.filter(b=>!enCours(b)).length?`<details class="pad"><summary style="cursor:pointer;font-weight:700">Bons terminés (${B.filter(b=>!enCours(b)).length})</summary><table class="t" style="margin-top:8px"><tbody>${B.filter(b=>!enCours(b)).slice(0,40).map(b=>`<tr><td><b>${esc(b.numero)}</b></td><td>${esc(b.fournisseur||'—')}</td><td>${fD(b.cree_le)}</td><td>${stPill(b)}</td><td class="r">${chf(bonTotal(b))}</td></tr>`).join('')}</tbody></table></details>`:''}</div>`;}
+  ${C.map(b=>`<tr class="click" onclick="bonOpen(${bi(b)})"><td><b>${esc(b.numero)}</b>${comS(b)}</td><td>${esc(b.fournisseur||'—')}</td><td>${fD(b.cree_le)}<div class="mut">${esc(b.cree_par||'')}</div></td><td class="mut">${(b.lignes||[]).map(x=>x.qte+' × '+esc(x.art)+(x.taille?' '+esc(x.taille):'')+(x.recu?' ('+x.recu+' reçu)':'')).join('<br>')}</td><td>${stPill(b)}${b.valide_par?`<div class="mut">validé par ${esc(b.valide_par)}</div>`:''}</td><td class="r">${chf(bonTotal(b))}</td><td class="r">${chf(bonReste(b))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Aucune commande en cours.</td></tr>'}</tbody></table></div>
+  ${B.filter(b=>!enCours(b)).length?`<details class="pad"><summary style="cursor:pointer;font-weight:700">Bons terminés (${B.filter(b=>!enCours(b)).length})</summary><table class="t" style="margin-top:8px"><tbody>${B.filter(b=>!enCours(b)).slice(0,40).map(b=>`<tr class="click" onclick="bonOpen(${bi(b)})"><td><b>${esc(b.numero)}</b>${comS(b)}</td><td>${esc(b.fournisseur||'—')}</td><td>${fD(b.cree_le)}</td><td>${stPill(b)}</td><td class="r">${chf(bonTotal(b))}</td></tr>`).join('')}</tbody></table></details>`:''}</div>`;}
+// ═══ OUTILS COMMUNS (v2) ═══
+const pick=(o,keys)=>{for(const k of keys){const v=o&&o[k];if(v!=null&&v!=='')return v;}return null;};
+const numOr=v=>{if(v==null||v==='')return null;const n=Number(v);return isNaN(n)?null:n;};
+const COMK=['commentaire','commentaires','comment','comments','note','notes','remarque','remarques','observation','observations','message','initiales'];
+const HISTK=['historique','history','journal','events','evenements','suivi_statuts'];
+const scal=v=>v==null||['string','number','boolean'].includes(typeof v);
+const fVal=v=>typeof v==='boolean'?(v?'oui':'non'):(typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v))?fDT(v):String(v);
+// fenêtre de détail
+function modal(title,body){closeM();const o=document.createElement('div');o.className='ov';o.id='ov';o.onclick=e=>{if(e.target===o)closeM();};
+  o.innerHTML=`<div class="modal"><div class="mh"><b>${title}</b><button class="btn g" onclick="window.print()">Imprimer</button><button class="x" onclick="closeM()" aria-label="Fermer">×</button></div><div class="mb">${body}</div></div>`;
+  document.body.appendChild(o);document.body.classList.add('mo');}
+function closeM(){const o=$('ov');if(o)o.remove();document.body.classList.remove('mo');}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM();});
+const infoBox=a=>`<div class="info">${a.filter(Boolean).map(([l,v])=>`<div><span>${esc(l)}</span><b>${v}</b></div>`).join('')}</div>`;
+function extraFields(o,known){const k=Object.keys(o||{}).filter(x=>!known.includes(x)&&scal(o[x])&&o[x]!==''&&o[x]!=null);
+  return k.length?`<div class="h4">Autres informations</div><table class="t"><tbody>${k.map(x=>`<tr><td class="mut" style="width:200px">${esc(x)}</td><td>${esc(fVal(o[x]))}</td></tr>`).join('')}</tbody></table>`:'';}
+// tri des tableaux par clic sur l'en-tête
+let SORT={ag:{k:'v',d:-1},dem:{k:'date',d:-1}};
+function sth(t,k,label,cls){const s=SORT[t],on=s.k===k;return `<th class="s ${cls||''} ${on?'on':''}" onclick="srt('${t}','${k}')" title="Trier">${label}<span class="ar">${on?(s.d>0?'▲':'▼'):'↕'}</span></th>`;}
+function srt(t,k){const s=SORT[t];if(s.k===k)s.d=-s.d;else{s.k=k;s.d=['v','p','date'].includes(k)?-1:1;}draw();}
+function sortBy(arr,fn,d){return arr.slice().sort((x,y)=>{const a=fn(x),b=fn(y);const r=(typeof a==='number'&&typeof b==='number')?a-b:String(a==null?'':a).localeCompare(String(b==null?'':b),'fr',{numeric:true,sensitivity:'base'});return r*d;});}
+
+// ═══ DÉTAIL D'UN BON DE COMMANDE ═══
+function bonOpen(i){const b=(D.bons||[])[i];if(!b)return;const L=b.lignes||[];const com=pick(b,COMK);
+  const qT=sum(L,x=>x.qte),rT=sum(L,x=>Math.min(x.recu||0,x.qte||0));
+  const fait=b.statut==='recue'?'<span class="pill p-ok">✔ Oui — entièrement réceptionné</span>':b.statut==='annulee'?'<span class="pill p-bad">Annulé</span>'
+    :rT>0?`<span class="pill p-warn">En partie — ${nf(rT)} / ${nf(qT)} pièce(s) reçue(s)</span>`:'<span class="pill p-mut">Non — en cours</span>';
+  const dv=k=>{const v=pick(b,k);return v?esc(fDT(v)):null;};
+  const H=(()=>{const h=pick(b,HISTK);return Array.isArray(h)?h:[];})();
+  const linked=(D.hist||[]).filter(h=>b.numero&&(String(pick(h,['bon','bon_numero','numero_bon','ref','reference'])||'')===String(b.numero)||String(h.note||'').includes(String(b.numero))));
+  const lst=x=>{const q=x.qte||0,r=x.recu||0;return r>=q&&q>0?'<span class="pill p-ok">reçu</span>':r>0?'<span class="pill p-warn">partiel</span>':b.statut==='annulee'?'<span class="pill p-bad">annulé</span>':'<span class="pill p-mut">à recevoir</span>';};
+  const body=infoBox([['Statut',stPill(b)],['Déjà fait ?',fait],['Fournisseur',esc(b.fournisseur||'—')],
+      ['Créé le',(dv(['cree_le'])||'—')+(b.cree_par?'<div class="mut">par '+esc(b.cree_par)+'</div>':'')],
+      b.valide_par||pick(b,['valide_le'])?['Validé',(dv(['valide_le'])||'')+(b.valide_par?'<div class="mut">par '+esc(b.valide_par)+'</div>':'')]:null,
+      dv(['envoye_le','envoyee_le','date_envoi'])?['Envoyé le',dv(['envoye_le','envoyee_le','date_envoi'])]:null,
+      dv(['recu_le','recue_le','date_reception','receptionne_le'])?['Réceptionné le',dv(['recu_le','recue_le','date_reception','receptionne_le'])]:null,
+      ['Total commandé',chf(bonTotal(b))],['Reste à recevoir',chf(bonReste(b))]])
+    +(com?`<div class="com"><span>Commentaire</span>${esc(com)}</div>`:`<div class="com" style="background:#f4f7fa;color:var(--muted)"><span>Commentaire</span>Aucun commentaire sur ce bon.</div>`)
+    +`<div class="h4">Ce qui a été commandé</div><div class="tscroll" style="max-height:none"><table class="t"><thead><tr><th>Article</th><th>Taille</th><th class="r">Commandé</th><th class="r">Reçu</th><th class="r">Reste</th><th class="r">Prix u.</th><th class="r">Total</th><th>État</th></tr></thead><tbody>
+      ${L.map(x=>{const lc=pick(x,COMK);return `<tr><td>${esc(x.art||'')}${lc?'<div class="mut">💬 '+esc(lc)+'</div>':''}</td><td>${esc(x.taille||'')}</td><td class="r">${nf(x.qte)}</td><td class="r">${nf(x.recu||0)}</td><td class="r">${nf(Math.max(0,(x.qte||0)-(x.recu||0)))}</td><td class="r">${chf(x.prix)}</td><td class="r">${chf((x.qte||0)*(x.prix||0))}</td><td>${lst(x)}</td></tr>`;}).join('')||'<tr><td colspan="8" class="empty">Aucune ligne.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="2">Total</td><td class="r">${nf(qT)}</td><td class="r">${nf(rT)}</td><td class="r">${nf(Math.max(0,qT-rT))}</td><td></td><td class="r">${chf(bonTotal(b))}</td><td></td></tr></tfoot></table></div>`
+    +(H.length?`<div class="h4">Suivi du bon</div><table class="t"><tbody>${H.map(e=>{const s=pick(e,['statut','action','type','etat','label']);const lb=(ST[s]||[s])[0];
+        return `<tr><td style="white-space:nowrap">${esc(fDT(pick(e,['le','date','ts','at','created_at','quand'])))}</td><td>${esc(lb||'')}</td><td>${esc(pick(e,['par','user','qui','auteur','agent'])||'')}</td><td class="mut">${esc(pick(e,COMK)||'')}</td></tr>`;}).join('')}</tbody></table>`:'')
+    +(linked.length?`<div class="h4">Mouvements de stock liés</div><table class="t"><tbody>${linked.map(h=>`<tr><td style="white-space:nowrap">${fDT(h.created_at)}</td><td>${esc(h.article_nom||'')} ${esc(h.taille||'')}</td><td class="r">${nf(h.quantite)}</td><td>${esc(h.agent_nom||'')}</td><td class="mut">${esc(h.note||'')}</td></tr>`).join('')}</tbody></table>`:'')
+    +extraFields(b,['id','numero','fournisseur','cree_le','cree_par','statut','valide_par','valide_le','lignes','envoye_le','envoyee_le','date_envoi','recu_le','recue_le','date_reception','receptionne_le'].concat(COMK,HISTK));
+  modal('Bon de commande '+esc(b.numero||''),body);}
+
+// ═══ DÉTAIL D'UN MOUVEMENT ═══
+function mvOpen(i){const e=(window.EVF||[])[i];if(!e)return;const h=e.h||{};
+  if(h.type_op==='inventaire')return invOpen(invKey(h));
+  if(['commande','reception'].includes(h.type_op)){const ref=String(pick(h,['bon','bon_numero','numero_bon','ref','reference'])||'');const note=String(h.note||'');
+    const bi=(D.bons||[]).findIndex(b=>b.numero&&(String(b.numero)===ref||note.includes(String(b.numero))));if(bi>=0)return bonOpen(bi);}
+  const {t}=stockOf(h);
+  modal(esc(e.t)+' — '+esc(e.x),infoBox([['Date',esc(fDT(h.created_at))],['Mouvement',esc(e.t)],['Article',esc(h.article_nom||'')+' '+esc(h.taille||'')],['Quantité',e.n==null?'—':nf(e.n)],
+      ['Agent / par',esc(e.who||'—')],['Stock actuel de cette taille',t?nf(t.quantite):'—']])
+    +(h.note?`<div class="com"><span>Commentaire</span>${esc(h.note)}</div>`:'')
+    +extraFields(h,['id','module','type_op','article_nom','taille','quantite','agent_nom','note','created_at']));}
+
+// ═══ INVENTAIRES ═══
+// Un inventaire = les lignes « inventaire » de l'historique d'une même session (inventaire_id / session_id s'ils existent), sinon du même jour.
+const dayKey=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const invKey=h=>String(pick(h,['inventaire_id','session_id','inventaire','lot_id','batch_id'])||dayKey(h.created_at));
+const sameArt=(x,y)=>((x.article_id!=null&&y.article_id!=null)?String(x.article_id)===String(y.article_id):norm(x.article_nom)===norm(y.article_nom))&&norm(x.taille)===norm(y.taille);
+function stockOf(h){const a=D.items.find(i=>h.article_id!=null&&String(i.id)===String(h.article_id))||D.items.find(i=>norm(i.nom)===norm(h.article_nom));
+  if(!a)return {a:null,t:null};return {a,t:D.tailles.find(t=>String(t.article_id)===String(a.id)&&norm(t.taille)===norm(h.taille))||null};}
+function invLine(h){const note=String(h.note||'');
+  let av=numOr(pick(h,['stock_avant','qte_avant','quantite_avant','ancienne_quantite','ancien_stock','avant','theorique','quantite_theorique','attendu','stock_theorique'])),
+      co=numOr(pick(h,['stock_apres','qte_apres','quantite_apres','nouvelle_quantite','nouveau_stock','apres','compte','quantite_comptee','reel','stock_compte']));
+  if(av==null||co==null){const m=note.match(/(-?\d+)\s*(?:→|->|=>|➜|➔)\s*(-?\d+)/);if(m){if(av==null)av=+m[1];if(co==null)co=+m[2];}}
+  if(av==null){const m=note.match(/(?:th[ée]orique|attendu|avant|syst[èe]me|stock)\D{0,6}(-?\d+)/i);if(m)av=+m[1];}
+  if(co==null){const m=note.match(/(?:compt[ée]e?|r[ée]el|apr[èe]s|trouv[ée]e?)\D{0,6}(-?\d+)/i);if(m)co=+m[1];}
+  let ec=numOr(h.ecart);if(ec==null&&av!=null&&co!=null)ec=co-av;const qOnly=ec==null;if(ec==null)ec=numOr(h.quantite);
+  const {a,t}=stockOf(h);const pu=a?Number(a.valeur_chf)||0:0;const cur=t?numOr(t.quantite):null;
+  const k=invKey(h);const later=(D.hist||[]).filter(x=>x!==h&&x.created_at>h.created_at&&sameArt(x,h)&&!(x.type_op==='inventaire'&&invKey(x)===k));
+  const corr=later.filter(x=>x.type_op==='correction').sort((p,q)=>String(p.created_at).localeCompare(String(q.created_at)))[0];
+  const flag=pick(h,['applique','corrige','stock_corrige','applied','stock_mis_a_jour']);let st,lab;
+  if(ec===0){st='zero';lab='Pas d\'écart';}
+  else if(flag===true||flag==='true'){st='ok';lab='Corrigé dans le stock';}
+  else if(flag===false||flag==='false'){st='non';lab='Non corrigé';}
+  else if(corr){st='ok';lab='Corrigé le '+fD(corr.created_at)+(corr.agent_nom?' ('+corr.agent_nom+')':'');}
+  else if(co!=null&&cur!=null&&cur===co){st='ok';lab='Corrigé — stock = compté';}
+  else if(co!=null&&cur!=null&&!later.length){st='non';lab='Non corrigé';}
+  else if(!t){st='na';lab='Taille absente du stock';}
+  else{st='na';lab=later.length?'À vérifier — stock modifié depuis':'À vérifier';}
+  return {h,av,co,ec,qOnly,cur,pu,st,lab,later:later.length};}
+function invSessions(){const m={};(D.inv||[]).forEach(h=>{const k=invKey(h);(m[k]=m[k]||{k,rows:[]}).rows.push(h);});
+  return Object.values(m).map(s=>{const ds=s.rows.map(h=>String(h.created_at)).sort();s.d=ds[0];s.fin=ds[ds.length-1];s.who=[...new Set(s.rows.map(h=>h.agent_nom).filter(Boolean))];
+    s.L=s.rows.map(invLine);s.ec=s.L.filter(l=>l.ec).length;s.nc=s.L.filter(l=>l.st==='non').length;s.av=s.L.filter(l=>l.st==='na').length;return s;}).sort((a,b)=>String(b.d).localeCompare(String(a.d)));}
+const invLabel=s=>fD(s.d)+(s.who.length?' · '+s.who.join(', '):'')+' · '+s.L.length+' ligne(s) · '+s.ec+' écart(s)'+(s.nc?' · '+s.nc+' non corrigé(s)':'');
+function invTable(s,only){const L=s.L.filter(l=>!only||l.ec).slice().sort((x,y)=>(Math.abs(y.ec||0)>0)-(Math.abs(x.ec||0)>0)||String(x.h.article_nom).localeCompare(String(y.h.article_nom),'fr')||tCmp(x.h.taille,y.h.taille));
+  const plus=sum(s.L,l=>Math.max(0,l.ec||0)),moins=sum(s.L,l=>Math.min(0,l.ec||0)),val=sum(s.L,l=>(l.ec||0)*l.pu);const allQ=s.L.every(l=>l.qOnly);
+  const sgn=n=>n==null?'—':n>0?`<span class="pos">+${nf(n)}</span>`:n<0?`<span class="neg">−${nf(-n)}</span>`:'0';
+  const pc={ok:'p-ok',non:'p-bad',zero:'p-mut',na:'p-warn'};
+  return infoBox([['Date',esc(fDT(s.d))+(dayKey(s.fin)===dayKey(s.d)&&s.fin!==s.d?' → '+new Date(s.fin).toLocaleTimeString('fr-CH',{hour:'2-digit',minute:'2-digit'}):'')],['Fait par',esc(s.who.join(', ')||'—')],
+      ['Lignes contrôlées',nf(s.L.length)],['Lignes avec écart',nf(s.ec)],['Pièces en plus / en moins',sgn(plus)+' / '+sgn(moins)],['Valeur nette des écarts',val<0?`<span class="neg">${chf(val)}</span>`:chf(val)],
+      ['Écarts non corrigés',s.nc?`<span class="neg">${s.nc}</span>`:'0'+(s.av?` <span class="mut">(${s.av} à vérifier)</span>`:'')]])
+   +`<div class="tscroll"><table class="t"><thead><tr><th>Article</th><th>Taille</th>${allQ?'':'<th class="r">Théorique</th><th class="r">Compté</th>'}<th class="r">Écart</th><th class="r">Valeur écart</th><th class="r">Stock actuel</th><th>Corrigé dans le stock ?</th><th>Par</th><th>Commentaire</th></tr></thead><tbody>
+    ${L.map(l=>`<tr><td>${esc(l.h.article_nom||'')}</td><td>${esc(l.h.taille||'')}</td>${allQ?'':`<td class="r">${l.av==null?'—':nf(l.av)}</td><td class="r">${l.co==null?'—':nf(l.co)}</td>`}<td class="r">${sgn(l.ec)}</td><td class="r">${l.ec?chf(l.ec*l.pu):''}</td>
+      <td class="r">${l.cur==null?'—':nf(l.cur)}</td><td><span class="pill ${pc[l.st]}">${esc(l.lab)}</span></td><td>${esc(l.h.agent_nom||'')}</td><td class="mut">${esc(l.h.note||'')}</td></tr>`).join('')||'<tr><td colspan="10" class="empty">Aucun écart sur cet inventaire.</td></tr>'}</tbody></table></div>
+   ${allQ?'<div class="mut pad">L\'historique n\'enregistre pas le stock théorique ni la quantité comptée : la colonne « Écart » reprend la quantité enregistrée par l\'application d\'inventaire.</div>':''}`;}
+function invOpen(k){const s=(window.INVS||invSessions()).find(x=>x.k===k);if(!s)return;modal('Inventaire du '+esc(fD(s.d)),invTable(s,false));}
+let INV={k:'',only:false};
+function invPickDate(v){const S=window.INVS||[];if(!v||!S.length)return;const ex=S.find(s=>dayKey(s.d)===v)||S.find(s=>dayKey(s.d)<v)||S[S.length-1];INV.k=ex.k;draw();}
+function invBlock(){const S=window.INVS=invSessions();if(!S.length)return `<div class="card"><div class="empty">Aucun inventaire enregistré dans l'historique.</div></div>`;
+  const s=S.find(x=>x.k===INV.k)||S[0];
+  return `<div class="card"><h3>Inventaires <small>${S.length} inventaire(s) · dernier le ${fD(S[0].d)}</small></h3>
+  <div class="filters"><select class="fi" onchange="INV.k=this.value;draw()" style="flex:1;min-width:240px">${S.map(x=>`<option value="${esc(x.k)}" ${x===s?'selected':''}>${esc(invLabel(x))}</option>`).join('')}</select>
+    <label class="mut">Aller au : <input type="date" class="fi" value="${dayKey(s.d)}" onchange="invPickDate(this.value)"></label>
+    <label class="mut" style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${INV.only?'checked':''} onchange="INV.only=this.checked;draw()"> Écarts seulement</label>
+    <button class="btn g" onclick="invCsv()">⬇ CSV</button></div>${invTable(s,INV.only)}</div>`;}
+function invCsv(){const S=window.INVS||[];const s=S.find(x=>x.k===INV.k)||S[0];if(!s)return;
+  csv('inventaire-vestiaire-'+dayKey(s.d),[['Date','Article','Taille','Théorique','Compté','Écart','Valeur écart','Stock actuel','Corrigé ?','Par','Commentaire']].concat(s.L.map(l=>[fDT(l.h.created_at),l.h.article_nom,l.h.taille,l.av,l.co,l.ec,(l.ec*l.pu).toFixed(2),l.cur,l.lab,l.h.agent_nom,l.h.note])));}
+
 let DRAW=null;function draw(){try{$('main').innerHTML=DRAW();}catch(e){console.error(e);$('main').innerHTML=`<div class="banner">Affichage impossible : ${esc(e.message)}</div>`;}}
 // ═══ TABLEAU DE BORD VESTIAIRE ═══
 // Ordre des tailles : XXS / XS / S / M / L / XL / XXL / XXXL (2XL = XXL, 3XL = XXXL…), puis tailles chiffrées.
@@ -126,10 +256,17 @@ async function load(){
   try{const r=await Promise.all([sb.from('stock_vestiaire_items').select('*').order('nom'),sb.from('stock_tailles').select('*'),sb.from('stock_dotations').select('*').eq('statut','actif'),
       sb.from('stock_agents').select('*'),sb.from('stock_historique').select('*').eq('module','vestiaire').order('created_at',{ascending:false}).limit(2000)]);
     if(r[0].error)throw r[0].error;
+    // inventaires + corrections : requête dédiée, pour ne pas être limité aux 2000 derniers mouvements
+    let inv=null;try{const x=await sb.from('stock_historique').select('*').eq('module','vestiaire').in('type_op',['inventaire','correction']).order('created_at',{ascending:false}).limit(10000);if(!x.error)inv=x.data||[];}catch(e){}
     let dem=[];try{const x=await sb.rpc('stock_demandes_list',{p_days:90});dem=Array.isArray(x.data)?x.data:[];}catch(e){}
     const [cfg,loc,suivi,bons]=await Promise.all([latest('vestiaire/config'),latest('vestiaire/lieux'),latest('vestiaire/demandes'),loadBons('vestiaire/commandes')]);
     D={items:(r[0].data||[]).filter(x=>x.actif!==false),tailles:r[1].data||[],dots:(r[2].data||[]).filter(d=>(d.quantite||0)>0),sag:r[3].data||[],hist:r[4].data||[],dem,
       cfg:cfg||{},loc:(loc&&loc.q)||{},suivi:(suivi&&suivi.d)||{},bons};
+    // historique complet pour la détection des corrections = mouvements récents + inventaires/corrections plus anciens (sans doublon)
+    const hk=h=>h.id!=null?'i'+h.id:[h.created_at,h.type_op,h.article_nom,h.taille,h.quantite].join('|');
+    const seen=new Set(D.hist.map(hk));(inv||[]).forEach(h=>{if(!seen.has(hk(h)))D.hist.push(h);});
+    D.hist.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+    D.inv=(inv||D.hist).filter(h=>h.type_op==='inventaire');
     $('top-sub').textContent='Mis à jour le '+fDT(new Date());DRAW=page;draw();
   }catch(e){$('main').innerHTML=`<div class="banner">Chargement impossible : ${esc(e.message||e)}</div>`;}
 }
@@ -151,7 +288,12 @@ function page(){
   const arts=D.items.map(a=>{const ts=T.filter(t=>String(t.article_id)===String(a.id));const dd=D.dots.filter(d=>String(d.article_id)===String(a.id));
     return {a,ts,st:sum(ts,t=>t.quantite),dt:sum(dd,d=>d.quantite),pu:Number(a.valeur_chf)||0,low:ts.filter(t=>low.includes(t)).length};}).sort((x,y)=>(y.st+y.dt)*y.pu-(x.st+x.dt)*x.pu||x.a.nom.localeCompare(y.a.nom,'fr'));
   const lab={attribution:'Dotation',retour:'Retour',reception:'Entrée / réception',transfert:'Déplacement',inventaire:'Inventaire',rebut:'Retiré du stock',correction:'Correction',commande:'Réception de commande'};
-  const EV=D.hist.map(h=>({d:h.created_at,t:lab[h.type_op]||h.type_op,x:(h.article_nom||'')+(h.taille?' '+h.taille:''),n:h.quantite,who:h.agent_nom,s:h.note}));window.EV=EV;
+  const EV=D.hist.map(h=>({d:h.created_at,t:lab[h.type_op]||h.type_op,x:(h.article_nom||'')+(h.taille?' '+h.taille:''),n:h.quantite,who:h.agent_nom,s:h.note,h}));window.EV=EV;
+  // tri des tableaux « par agent » et « demandes »
+  const agS=sortBy(ags,{nom:a=>a.nom,p:a=>a.p,v:a=>a.v}[SORT.ag.k]||(a=>a.v),SORT.ag.d);
+  const demR=pend.map(d=>{const a=D.items.find(i=>String(i.id)===String(d.article_id))||D.items.find(i=>i.nom===d.article_nom);const t=a?T.find(t=>String(t.article_id)===String(a.id)&&String(t.taille)===String(d.taille||'')):null;
+    return {d,t,s:D.suivi[d.id]||{},sv:sv(d),stock:!t?-1:(t.quantite||0)};});
+  const demS=sortBy(demR,{date:r=>String(r.d.created_at||''),agent:r=>r.d.agent_nom||'',dem:r=>(r.d.article_nom||'')+' '+(r.d.taille||''),motif:r=>r.d.motif||'',stock:r=>r.stock,suivi:r=>suivis.indexOf(r.sv)}[SORT.dem.k]||(r=>String(r.d.created_at||'')),SORT.dem.d);
   window.ARTS=arts;window.AGS=ags;
   return `<h2>Tableau de bord — Vestiaire</h2><div class="sub">Vêtements de travail : valeur du stock, vêtements distribués aux agents, demandes, commandes et mouvements. Valeur = quantité × valeur unitaire de l'article.</div>
   <div class="kpis">
@@ -172,14 +314,15 @@ function page(){
       <td class="mut">${x.ts.slice().sort((p,q)=>tCmp(p.taille,q.taille)).map(t=>esc(t.taille)+' : '+t.quantite).join(' · ')||'—'}</td><td class="r">${x.st}</td><td class="r">${x.dt}</td><td class="r">${chf(x.pu)}</td><td class="r"><b>${chf(x.st*x.pu)}</b></td><td class="r">${chf(x.dt*x.pu)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">Aucun article.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="3">Total</td><td class="r">${nf(pStock)}</td><td class="r">${nf(pDot)}</td><td></td><td class="r">${chf(vStock)}</td><td class="r">${chf(vDot)}</td></tr></tfoot></table></div></div>
   <div class="sec">Vêtements distribués</div>
-  <div class="card"><h3>Par agent <small>${agents.size} agent(s) · <button class="btn g" onclick="agCsv()">⬇ CSV</button></small></h3><div class="tscroll"><table class="t"><thead><tr><th>Agent</th><th>Vêtements détenus</th><th class="r">Pièces</th><th class="r">Valeur</th></tr></thead><tbody>
-    ${ags.map(a=>`<tr><td><b>${esc(a.nom)}</b></td><td class="mut">${a.l.map(esc).join(' · ')}</td><td class="r">${a.p}</td><td class="r">${chf(a.v)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Aucune dotation.</td></tr>'}</tbody></table></div></div>
+  <div class="card"><h3>Par agent <small>${agents.size} agent(s) · <button class="btn g" onclick="agCsv()">⬇ CSV</button></small></h3><div class="tscroll"><table class="t"><thead><tr>${sth('ag','nom','Agent')}<th>Vêtements détenus</th>${sth('ag','p','Pièces','r')}${sth('ag','v','Valeur','r')}</tr></thead><tbody>
+    ${agS.map(a=>`<tr><td><b>${esc(a.nom)}</b></td><td class="mut">${a.l.map(esc).join(' · ')}</td><td class="r">${a.p}</td><td class="r">${chf(a.v)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Aucune dotation.</td></tr>'}</tbody></table></div></div>
   <div class="sec">Demandes des agents</div>
-  <div class="card"><h3>En attente <small>${pend.length} demande(s) · 90 derniers jours : ${D.dem.filter(d=>d.statut==='acceptee').length} distribuée(s), ${D.dem.filter(d=>d.statut==='refusee').length} refusée(s)</small></h3><div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Agent</th><th>Demande</th><th>Motif</th><th>Stock</th><th>Suivi</th></tr></thead><tbody>
-    ${pend.map(d=>{const a=D.items.find(i=>String(i.id)===String(d.article_id))||D.items.find(i=>i.nom===d.article_nom);const t=a?T.find(t=>String(t.article_id)===String(a.id)&&String(t.taille)===String(d.taille||'')):null;const s=D.suivi[d.id]||{};
+  <div class="card"><h3>En attente <small>${pend.length} demande(s) · 90 derniers jours : ${D.dem.filter(d=>d.statut==='acceptee').length} distribuée(s), ${D.dem.filter(d=>d.statut==='refusee').length} refusée(s)</small></h3><div class="tscroll"><table class="t"><thead><tr>${sth('dem','date','Date')}${sth('dem','agent','Agent')}${sth('dem','dem','Demande')}${sth('dem','motif','Motif')}${sth('dem','stock','Stock')}${sth('dem','suivi','Suivi')}</tr></thead><tbody>
+    ${demS.map(({d,t,s})=>{
       return `<tr><td style="white-space:nowrap">${fD(d.created_at)} <span class="pill p-mut">${ago(d.created_at)}</span></td><td>${esc(d.agent_nom||'')}</td><td>${d.quantite} × ${esc(d.article_nom||'')}${d.taille?' '+esc(d.taille):''}</td><td class="mut">${esc(d.motif||'')}</td>
       <td>${!t?'<span class="pill p-bad">absent</span>':t.quantite>=d.quantite?`<span class="pill p-ok">✔ ${t.quantite} en stock</span>`:`<span class="pill p-bad">✖ ${t.quantite} en stock</span>`}</td><td>${esc(sv(d).label)}${s.bon?'<div class="mut">bon '+esc(s.bon)+'</div>':''}${s.note?'<div class="mut">'+esc(s.note)+'</div>':''}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">Aucune demande en attente.</td></tr>'}</tbody></table></div></div>
   <div class="sec">Commandes</div>${bonsBlock(D.bons)}
+  <div class="sec">Inventaires</div>${invBlock()}
   <div class="sec">Mouvements</div>${mvBlock(EV,[...new Set(EV.map(e=>e.t))].sort())}
   <div class="foot">RDZ · Tableau de bord vestiaire · lecture seule — les données viennent de l'application Vestiaire</div>`;
 }
