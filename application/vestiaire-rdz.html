@@ -1,4 +1,4 @@
-<!-- RDZ · vestiaire-rdz · v1.1 · 2026-10-28 · agents = ceux de l'application/planning ; suivi des demandes (à traiter, en commande, prêt à distribuer — paramétrable) -->
+<!-- RDZ · vestiaire-rdz · v1.2 · 2026-12-21 · inventaires reprenables, validation ligne par ligne au stock (après comptage, modifiable après coup) · agents = ceux de l'application/planning ; suivi des demandes (à traiter, en commande, prêt à distribuer — paramétrable) -->
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -24,7 +24,7 @@
   Fichiers dans le stockage EXISTANT journal-photos, dossier vestiaire/ (versions horodatées) :
    - config/      lieux par site, propriétaires (RDZ, Protectas, GPA…), états au retour, fournisseurs
    - lieux/       répartition du stock par lieu (le total reste dans stock_tailles)
-   - inventaires/ rapports d'inventaire par lieu
+   - inventaires/ inventaires par lieu (comptage reprenable, puis validation ligne par ligne au stock)
    - commandes/   bons de commande et leur suivi
   Réseau requis pour enregistrer.
 -->
@@ -479,39 +479,145 @@ async function demDecide(id,ok){const d=D.dem.find(x=>String(x.id)===String(id))
     if(ok&&from)await locApply([[t.id,from,-d.quantite]]);closeSheet();toast(ok?'✅ Distribué — dotation enregistrée':'Demande refusée');reload();}catch(e){toast(errTxt(e),'err');}}
 
 // ═══ INVENTAIRE D'UN LIEU ═══
-let INV=null;
+// 1) Comptage : brouillon enregistrable, reprenable plus tard (le stock ne bouge pas).
+// 2) « Comptage terminé » → l'inventaire passe « À valider ».
+// 3) Validation ligne par ligne : Appliquer (le stock du lieu est corrigé de l'écart compté − attendu) ou Ne pas appliquer (constat).
+//    Chaque ligne retient ce qui a déjà été reporté sur le stock (delta) : on peut revenir dessus à tout moment
+//    (corriger le compté, annuler, réappliquer) — seule la différence est reportée.
+// Fichiers : vestiaire/inventaires/<lieu>/<id>__<horodatage>.json (une version par enregistrement).
+// Les rapports de la version précédente (<id>.json) sont repris : « stock corrigé » = lignes appliquées, « constat » = à valider.
+let INV=null,INVS=[];const IK='rdz_vest_inv_draft';
+const INV_ST={en_cours:['Comptage en cours','#566579'],a_valider:['À valider','#a76a00'],partiel:['Validé en partie','#1e4f8a'],traite:['Traité','#1b7a3d']};
+const invPill=v=>{const [l,c]=INV_ST[v.statut]||[v.statut,'#566579'];return `<span class="pill" style="background:${c}1a;color:${c}"><span class="dot" style="background:${c}"></span>${esc(l)}</span>`;};
+const lnT=l=>l.tid?tailleById(l.tid):null;
+const lnA=l=>{const t=lnT(l);return (t&&itemById(t.article_id))||{nom:l.article||'?',icon:'❔'};};
+const lnTaille=l=>{const t=lnT(l);return t?t.taille:(l.taille||'');};
+const lnEc=l=>l.compte==null?0:l.compte-l.attendu;
+const lnPend=l=>!!lnT(l)&&l.compte!=null&&l.etat==='attente'&&(lnEc(l)!==0||(l.delta||0)!==0);
+function invStat(v){if(v.statut==='en_cours')return 'en_cours';if(!v.lignes.some(lnPend))return 'traite';
+  return v.lignes.some(l=>(l.delta||0)!==0||l.etat!=='attente')?'partiel':'a_valider';}
+function findT(art,taille){const a=D.items.find(i=>norm(i.nom)===norm(art));if(!a)return null;
+  return D.tailles.find(t=>String(t.article_id)===String(a.id)&&String(t.taille).toUpperCase()===String(taille||'').toUpperCase())||null;}
+function invNorm(x,id,dir){
+  if(x.v>=2)return Object.assign(x,{_dir:dir,_saved:true});
+  const v={v:2,id,lieu:x.lieu,date:x.date,par:x.par,commentaire:x.commentaire||'',_dir:dir,_saved:true,
+    hist:[{statut:x.corrige?'applique':'constat',le:x.date,par:x.par,note:'Enregistré avec la version précédente'}],
+    lignes:(x.lignes||[]).map(l=>{const t=findT(l.article,l.taille);return {tid:t?t.id:null,article:l.article,taille:l.taille,attendu:l.attendu||0,compte:l.compte,
+      etat:x.corrige?'applique':'attente',delta:x.corrige?(l.ecart||0):0,repris:x.corrige?(l.repris_non_localise||0):0};})};
+  v.statut=invStat(v);return v;}
+async function invDirs(){const s=new Set(allLieux().map(slug));
+  try{const r=await sb.storage.from(BUCKET).list(DIR+'/inventaires',{limit:500});(r.data||[]).forEach(f=>{if(f.name&&!f.name.includes('.'))s.add(f.name);});}catch(e){}
+  return [...s];}
+async function loadInvs(){const dirs=await invDirs();
+  const per=await Promise.all(dirs.map(async d=>{let names=[];try{names=(await sList('inventaires/'+d)).sort().reverse();}catch(e){return [];}
+    const last={};names.forEach(n=>{const id=n.replace(/\.json$/,'').split('__')[0];if(!last[id])last[id]=n;});
+    return Promise.all(Object.entries(last).map(([id,n])=>sGet('inventaires/'+d+'/'+n).then(x=>x&&invNorm(x,id,d)).catch(()=>null)));}));
+  INVS=per.flat().filter(Boolean).sort((a,b)=>new Date(b.date)-new Date(a.date));}
+async function invLatest(v){try{const n=(await sList('inventaires/'+v._dir)).sort().reverse().find(n=>n===v.id+'.json'||n.startsWith(v.id+'__'));
+  return n?invNorm(await sGet('inventaires/'+v._dir+'/'+n),v.id,v._dir):null;}catch(e){return null;}}
+async function saveInv(v){v.maj=new Date().toISOString();v.maj_par=ME.nom;v.statut=invStat(v);v._dir=v._dir||slug(v.lieu);
+  const o={};Object.keys(v).forEach(k=>{if(k[0]!=='_')o[k]=v[k];});
+  await sPut('inventaires/'+v._dir+'/'+v.id+'__'+stamp()+'.json',o);v._saved=true;v._dirty=false;
+  const i=INVS.findIndex(x=>x.id===v.id),c=JSON.parse(JSON.stringify(v));if(i>=0)INVS[i]=c;else INVS.unshift(c);
+  try{localStorage.removeItem(IK);}catch(e){}}
+// Brouillon local : rien n'est perdu si l'application est fermée avant d'enregistrer
+function invDirty(){INV._dirty=true;try{localStorage.setItem(IK,JSON.stringify(INV));}catch(e){}}
+function invDraft(){try{return JSON.parse(localStorage.getItem(IK)||'null');}catch(e){return null;}}
+function invDropDraftOk(id){const d=invDraft();if(!d||d.id===id)return true;
+  if(!confirm('Les modifications non enregistrées de l\'inventaire « '+d.lieu+' » seront abandonnées. Continuer ?'))return false;
+  try{localStorage.removeItem(IK);}catch(e){}return true;}
+function invGroups(){const by={};INV.lignes.forEach((l,i)=>{const t=lnT(l);const k=t?String(t.article_id):'?'+l.article;(by[k]=by[k]||[]).push([l,i]);});
+  return Object.values(by).map(g=>({a:lnA(g[0][0]),ls:g.sort((p,q)=>tCmp(lnTaille(p[0]),lnTaille(q[0])))})).sort((x,y)=>x.a.nom.localeCompare(y.a.nom,'fr'));}
+const tgCell=l=>`<div class="tg" style="display:flex;align-items:center;justify-content:center;font-size:16px;min-width:52px">${esc(lnTaille(l))}</div>`;
+const artHead=a=>`<div class="row" style="background:#f7f9fb"><div class="ic">${esc(a.icon||'👕')}</div><div class="g"><div class="t">${esc(a.nom)}</div></div></div>`;
+const compteIn=i=>{const l=INV.lignes[i];return `<input type="number" min="0" inputmode="numeric" value="${l.compte==null?'':l.compte}" placeholder="—" onchange="invSetCompte(${i},this.value)">`;};
+
 function rInv(){
-  if(INV)return rInvCount();
-  return `<h2>Inventaire d'un lieu</h2><div class="sub">Comptez les vêtements présents dans un lieu de stockage, taille par taille. Les pièces trouvées en plus sont d'abord prises sur le stock « non localisé » : c'est aussi comme ça qu'on range l'ancien stock.</div>
-  <div class="card pad">${locSelect('iv',F.site||'','')}<button class="btn full" onclick="invStart()">✅ Commencer</button></div>
-  <div class="sec">Derniers inventaires</div><div id="inv-hist"><div class="empty">Chargement…</div></div>`;
+  if(INV)return INV.statut==='en_cours'?rInvCount():rInvVal();
+  const dr=invDraft();
+  return `<h2>Inventaire d'un lieu</h2><div class="sub">1. Comptez les vêtements d'un lieu (vous pouvez enregistrer et reprendre plus tard). 2. « Comptage terminé ». 3. Revoyez les écarts et choisissez, ligne par ligne, de les appliquer ou non au stock — quand vous voulez, et modifiable après coup.</div>
+  ${dr?`<div class="warnbox">✏️ Modifications non enregistrées : inventaire <b>${esc(dr.lieu)}</b> du ${fDT(dr.date)}.<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm d" onclick="INV=invDraft();render()">Reprendre</button><button class="btn sm g" onclick="if(confirm('Jeter ces modifications ?')){localStorage.removeItem(IK);render();}">Jeter</button></div></div>`:''}
+  <div class="card pad"><b>Nouvel inventaire</b>${locSelect('iv',F.site||'','')}<button class="btn full" onclick="invStart()">✅ Commencer le comptage</button></div>
+  <div class="sec">Inventaires</div><div id="inv-hist"><div class="empty">Chargement…</div></div>`;
 }
-function invStart(){const lieu=lieuVal('iv');if(!lieu)return toast('Choisissez le site et le lieu','err');
-  INV={lieu,lignes:D.tailles.filter(t=>enLieu(t.id,lieu)>0).map(t=>({tid:t.id,att:enLieu(t.id,lieu),compte:null})),ajout:false};render();}
+function invStart(){const lieu=lieuVal('iv');if(!lieu)return toast('Choisissez le site et le lieu','err');if(!invDropDraftOk(null))return;
+  INV={v:2,id:stamp(),lieu,date:new Date().toISOString(),par:ME.nom,statut:'en_cours',commentaire:'',hist:[],_dir:slug(lieu),
+    lignes:D.tailles.filter(t=>enLieu(t.id,lieu)>0).map(t=>({tid:t.id,article:(itemById(t.article_id)||{}).nom||'?',taille:t.taille,attendu:enLieu(t.id,lieu),compte:null,etat:'attente',delta:0,repris:0}))};
+  invDirty();render();}
+function invOpen(id){if(!invDropDraftOk(id))return;const d=invDraft();
+  if(d&&d.id===id){INV=d;toast('Modifications non enregistrées reprises');}else{const v=INVS.find(x=>x.id===id);if(!v)return;INV=JSON.parse(JSON.stringify(v));}
+  render();window.scrollTo(0,0);}
+function invSetCompte(i,v){const l=INV.lignes[i];l.compte=v===''?null:Math.max(0,parseInt(v)||0);if(l.etat!=='attente')l.etat='attente';invDirty();render();}
+
+// — Étape 1 : comptage —
 function rInvCount(){const L=INV.lignes;const done=L.filter(x=>x.compte!=null).length;
-  const by={};L.forEach((x,i)=>{const t=tailleById(x.tid);(by[t.article_id]=by[t.article_id]||[]).push([x,i,t]);});
-  return `<h2>📍 ${esc(INV.lieu)}</h2><div class="sub">Attendu = pièces enregistrées dans ce lieu. ${done}/${L.length} compté(s). Laissez vide ce que vous n'avez pas compté.</div>
-  ${Object.keys(by).map(aid=>{const a=itemById(aid)||{nom:'?'};return `<div class="card" style="margin-bottom:10px"><div class="row" style="background:#f7f9fb"><div class="ic">${esc(a.icon||'👕')}</div><div class="g"><div class="t">${esc(a.nom)}</div></div></div>
-    ${by[aid].sort((p,q)=>tSort(p[2],q[2])).map(([x,i,t])=>`<div class="row" style="align-items:stretch"><div class="tg" style="display:flex;align-items:center;justify-content:center;font-size:16px;min-width:52px">${esc(t.taille)}</div>
-      <div class="cmp" style="flex:1;margin-top:0">${bx('Attendu',x.att)}${bxIn('Compté',`<input type="number" min="0" inputmode="numeric" value="${x.compte==null?'':x.compte}" placeholder="—" onchange="INV.lignes[${i}].compte=this.value===''?null:Math.max(0,parseInt(this.value)||0);render()">`)}${ecartBx(x.compte,x.att)}</div></div>`).join('')}</div>`;}).join('')||'<div class="card"><div class="empty">Rien n\'est encore enregistré dans ce lieu. Ajoutez ce que vous trouvez ci-dessous.</div></div>'}
-  <div class="card pad"><b>➕ Trouvé dans ce lieu</b><div class="fr"><div><label class="fl">Article</label><select class="fi" id="ia-a" onchange="$('ia-t').innerHTML=tOpts(this.value)">${artOpts()}</select></div><div><label class="fl">Taille</label><select class="fi" id="ia-t">${D.items[0]?tOpts(D.items[0].id):''}</select></div></div><button class="btn full g" onclick="invAdd()">Ajouter à la liste</button></div>
-  <div class="card pad"><label style="display:flex;gap:9px;font-size:13.5px"><input type="checkbox" id="iv-fix" checked style="width:20px;height:20px"> Corriger le stock selon le comptage (sinon : simple constat)</label><label class="fl">Commentaire</label><input class="fi" id="iv-c"></div>
-  <div class="sticky"><button class="btn full" onclick="invSave()">✅ Enregistrer l'inventaire</button></div>`;}
-function invAdd(){const tid=$('ia-t').value;if(!tid)return toast('Choisissez la taille','err');if(INV.lignes.some(x=>String(x.tid)===String(tid)))return toast('Déjà dans la liste','err');INV.lignes.push({tid,att:enLieu(tid,INV.lieu),compte:0});render();}
-async function invSave(){const L=INV.lignes.filter(x=>x.compte!=null);if(!L.length)return toast('Rien n\'a été compté','err');const fix=$('iv-fix').checked,com=$('iv-c').value.trim();
-  const ec=L.filter(x=>x.compte!==x.att);if(!confirm(L.length+' taille(s) comptée(s), '+ec.length+' écart(s).'+(fix?'\nLe stock sera corrigé.':'\nSimple constat : le stock ne change pas.')+'\n\nEnregistrer ?'))return;
-  try{const deltas=[],rep=[];
-    for(const x of L){const t=tailleById(x.tid),a=itemById(t.article_id)||{nom:'?'};const d=x.compte-x.att;let pris=0,cree=0;
-      if(fix&&d){if(d>0){pris=Math.min(d,nonLoc(t));cree=d-pris;if(cree)await tBump(t,cree);}else await tBump(t,d);deltas.push([t.id,INV.lieu,d]);
-        await log('inventaire',a.nom,t.taille,d,`${INV.lieu} : attendu ${x.att} → compté ${x.compte}${pris?' ('+pris+' repris du non localisé)':''}${com?' — '+com:''}`);}
-      rep.push({article:a.nom,taille:t.taille,attendu:x.att,compte:x.compte,ecart:d,repris_non_localise:pris||0});}
-    if(deltas.length)await locApply(deltas);
-    try{await sPut('inventaires/'+slug(INV.lieu)+'/'+stamp()+'.json',{v:1,lieu:INV.lieu,date:new Date().toISOString(),par:ME.nom,corrige:fix,commentaire:com||null,lignes:rep});}catch(e){toast('Rapport non archivé : '+errTxt(e),'err');}
-    toast(fix?'✅ Inventaire enregistré, stock corrigé':'📋 Constat enregistré');INV=null;F={};reload();}catch(e){toast(errTxt(e),'err');}}
-async function invHist(){const el=$('inv-hist');if(!el)return;let html='';
-  try{const dirs=allLieux().map(slug);const lists=await Promise.all(dirs.map(d=>sList('inventaires/'+d).then(l=>l.slice(0,5).map(n=>'inventaires/'+d+'/'+n)).catch(()=>[])));
-    const reps=(await Promise.all(lists.flat().map(p=>sGet(p).catch(()=>null)))).filter(Boolean).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,15);
-    html+=reps.map(r=>{const ec=r.lignes.filter(l=>l.ecart).length;return `<div class="row"><div class="ic">📍</div><div class="g"><div class="t">${esc(r.lieu)}</div><div class="s">${fDT(r.date)} · ${esc(r.par)} · ${r.lignes.length} taille(s) · ${r.corrige?'stock corrigé':'constat'}${r.commentaire?' · '+esc(r.commentaire):''}</div></div><span class="pill ${ec?'p-warn':'p-ok'}">${ec?ec+' écart(s)':'conforme'}</span></div>`;}).join('');}catch(e){}
+  return `<h2>📍 ${esc(INV.lieu)}</h2><div class="sub">Comptage du ${fDT(INV.date)} · ${done}/${L.length} compté(s). Attendu = pièces enregistrées dans ce lieu au début du comptage. Laissez vide ce que vous n'avez pas compté. <b>Le stock ne change pas pendant le comptage</b> : vous validerez les écarts ensuite.</div>
+  ${invGroups().map(({a,ls})=>`<div class="card" style="margin-bottom:10px">${artHead(a)}
+    ${ls.map(([x,i])=>`<div class="row" style="align-items:stretch">${tgCell(x)}
+      <div class="cmp" style="flex:1;margin-top:0">${bx('Attendu',x.attendu)}${lnT(x)?bxIn('Compté',compteIn(i)):bx('Compté',x.compte==null?'—':x.compte)}${ecartBx(x.compte,x.attendu)}</div></div>`).join('')}</div>`).join('')||'<div class="card"><div class="empty">Rien n\'est encore enregistré dans ce lieu. Ajoutez ce que vous trouvez ci-dessous.</div></div>'}
+  <div class="card pad"><b>➕ Trouvé dans ce lieu</b><div class="fr"><div><label class="fl">Article</label><select class="fi" id="ia-a" onchange="$('ia-t').innerHTML=tOpts(this.value)">${artOpts()}</select></div><div><label class="fl">Taille</label><select class="fi" id="ia-t">${D.items[0]?tOpts(D.items.slice().sort((a,b)=>a.nom.localeCompare(b.nom,'fr'))[0].id):''}</select></div></div><button class="btn full g" onclick="invAdd()">Ajouter à la liste</button></div>
+  <div class="card pad"><label class="fl first">Commentaire</label><input class="fi" value="${esc(INV.commentaire||'')}" onchange="INV.commentaire=this.value;invDirty()"></div>
+  <div class="sticky"><button class="btn full" onclick="invCountDone()">✅ Comptage terminé — passer à la validation</button><button class="btn full g" onclick="invSaveDraft()">💾 Enregistrer et continuer plus tard</button></div>`;}
+function invAdd(){const tid=$('ia-t').value;if(!tid)return toast('Choisissez la taille','err');if(INV.lignes.some(x=>String(x.tid)===String(tid)))return toast('Déjà dans la liste','err');
+  const t=tailleById(tid);INV.lignes.push({tid:t.id,article:(itemById(t.article_id)||{}).nom||'?',taille:t.taille,attendu:enLieu(t.id,INV.lieu),compte:0,etat:'attente',delta:0,repris:0});invDirty();render();}
+async function invSaveDraft(){try{await saveInv(INV);toast('💾 Enregistré — vous pouvez le reprendre depuis Inventaire');render();}catch(e){toast(errTxt(e),'err');}}
+async function invCountDone(){if(!INV.lignes.some(x=>x.compte!=null))return toast('Rien n\'a été compté','err');const old=INV.statut;INV.statut='a_valider';
+  try{await saveInv(INV);toast('✅ Comptage enregistré — le stock n\'a pas changé. Validez les écarts quand vous voulez.');render();window.scrollTo(0,0);}catch(e){INV.statut=old;toast(errTxt(e),'err');}}
+
+// — Étapes 2-3 : revue et validation ligne par ligne —
+function rInvVal(){const v=INV,L=v.lignes;const pend=L.map((l,i)=>i).filter(i=>lnPend(L[i]));
+  const cnt=L.filter(l=>l.compte!=null),ec=cnt.filter(l=>lnEc(l)!==0),app=L.filter(l=>(l.delta||0)!==0);
+  return `<h2>📍 ${esc(v.lieu)}</h2><div class="sub">Inventaire du ${fDT(v.date)} par ${esc(v.par||'?')}${v.maj?' · dernière modification le '+fDT(v.maj)+(v.maj_par?' ('+esc(v.maj_par)+')':''):''}</div>
+  <div style="margin-bottom:10px">${invPill(v)}</div>
+  <div class="kpis"><div class="kpi"><b>${cnt.length}</b><span>taille(s) comptée(s)</span></div><div class="kpi ${ec.length?'warn':'ok'}"><b>${ec.length}</b><span>écart(s)</span></div>
+    <div class="kpi ${pend.length?'bad':'ok'}"><b>${pend.length}</b><span>à décider</span></div><div class="kpi ok"><b>${app.length}</b><span>corrigée(s) au stock</span></div></div>
+  <div class="note">Pour chaque écart : <b>Appliquer</b> corrige le stock du lieu de l'écart (compté − attendu) ; <b>Ne pas appliquer</b> le garde comme simple constat. Vous pouvez revenir dessus à tout moment — corriger le compté, annuler ou réappliquer : seule la différence est reportée sur le stock.</div>
+  ${pend.length?`<button class="btn full ok" onclick="invApply([${pend.join(',')}],'applique')">✅ Appliquer tous les écarts à décider (${pend.length})</button><button class="btn full g" onclick="invApply([${pend.join(',')}],'ignore')">✖ Garder tous les écarts à décider comme constat</button>`:''}
+  <div class="sec">Lignes</div>
+  ${invGroups().map(({a,ls})=>`<div class="card" style="margin-bottom:10px">${artHead(a)}${ls.map(([l,i])=>invLineVal(l,i)).join('')}</div>`).join('')||'<div class="card"><div class="empty">Aucune ligne.</div></div>'}
+  <div class="card pad"><label class="fl first">Commentaire</label><input class="fi" value="${esc(v.commentaire||'')}" onchange="INV.commentaire=this.value;invDirty();render()"></div>
+  <button class="btn full g" onclick="INV.statut='en_cours';invDirty();render();window.scrollTo(0,0)">✏️ Reprendre le comptage (recompter, ajouter des articles)</button>
+  ${(v.hist||[]).length?`<div class="sec">Suivi</div><div class="card">${v.hist.slice().reverse().slice(0,30).map(h=>`<div class="row"><div class="g"><div class="s">${fDT(h.le)} · ${esc(h.par||'')} · ${esc({applique:'Appliqué au stock',ignore:'Gardé comme constat',constat:'Constat',a_valider:'Comptage terminé'}[h.statut]||h.statut)}${h.note?' · '+esc(h.note):''}</div></div></div>`).join('')}</div>`:''}
+  ${v._dirty?`<div class="sticky"><button class="btn full" onclick="invSaveDraft()">💾 Enregistrer les modifications</button></div>`:''}`;}
+function invLineVal(l,i){const t=lnT(l),ec=lnEc(l),d=l.delta||0,sg=n=>(n>0?'+':'')+n;let st;
+  if(!t)st='<span class="pill p-bad">article / taille introuvable dans le stock</span>';
+  else if(l.compte==null)st='<span class="pill p-mut">non compté</span>';
+  else if(l.etat==='applique')st=`<span class="pill p-ok">✔ appliqué au stock${d?' ('+sg(d)+')':''}</span>`;
+  else if(l.etat==='ignore')st=`<span class="pill p-mut">constat — stock inchangé</span>${d?` <span class="pill p-info">reste appliqué : ${sg(d)}</span>`:''}`;
+  else if(!ec&&!d)st='<span class="pill p-ok">conforme</span>';
+  else st='<span class="pill p-warn">à décider</span>'+(d?` <span class="pill p-info">déjà appliqué : ${sg(d)}</span>`:'');
+  const ok=t&&l.compte!=null&&(ec!==0||d!==0);
+  const canA=ok&&!(l.etat==='applique'&&d===ec),canI=ok&&!(l.etat==='ignore'&&d===0);
+  return `<div class="row" style="flex-wrap:wrap;align-items:stretch">${tgCell(l)}
+    <div class="cmp" style="flex:1;margin-top:0">${bx('Attendu',l.attendu)}${t?bxIn('Compté',compteIn(i)):bx('Compté',l.compte==null?'—':l.compte)}${ecartBx(l.compte,l.attendu)}${t?bx('Stock actuel',enLieu(t.id,INV.lieu)):''}</div>
+    <div style="flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:space-between"><div>${st}</div>
+      <div style="display:flex;gap:6px">${canA?`<button class="btn sm ok" onclick="invApply([${i}],'applique')">${d?'Réappliquer':'Appliquer'}${ec-d?' ('+sg(ec-d)+')':''}</button>`:''}${canI?`<button class="btn sm g" onclick="invApply([${i}],'ignore')">${d?'Annuler l\'application ('+sg(-d)+')':'Ne pas appliquer'}</button>`:''}</div></div></div>`;}
+// Applique (ou retire) au stock la différence entre l'écart voulu et ce qui a déjà été reporté pour chaque ligne.
+// Les pièces trouvées en plus sont d'abord prises sur le « non localisé » (repris) ; une annulation les y remet.
+async function invApply(idxs,etat){const v=INV;
+  const plan=idxs.map(i=>v.lignes[i]).filter(l=>l&&lnT(l)&&l.compte!=null).map(l=>({l,diff:(etat==='applique'?lnEc(l):0)-(l.delta||0)}));
+  if(!plan.length)return;const net=plan.filter(p=>p.diff);
+  if(idxs.length>1&&!confirm(plan.length+' ligne(s) → '+(etat==='applique'?'appliquées au stock':'gardées comme constat')+'.\n'+(net.length?net.length+' correction(s) du stock ('+sum(net,p=>p.diff)+' pièce(s) au total).':'Le stock ne change pas.')+'\n\nContinuer ?'))return;
+  if(v._saved){const f=await invLatest(v);if(f&&(f.maj||'')!==(v.maj||'')){INV=f;try{localStorage.removeItem(IK);}catch(e){}toast('Cet inventaire a été modifié entre-temps : il a été rechargé. Recommencez.','err');return render();}}
+  const now=new Date().toISOString(),deltas=[];let err=null,n=0;
+  for(const p of plan){const l=p.l,t=lnT(l),a=lnA(l);
+    try{let pris=0,back=0;const cur=l.delta||0,tgt=cur+p.diff;
+      // partie négative (pièces manquantes) : le total suit ; partie positive (pièces en plus) : d'abord le « non localisé »
+      const neg=Math.min(tgt,0)-Math.min(cur,0),pos=Math.max(tgt,0)-Math.max(cur,0);let tot=neg;
+      if(pos>0){pris=Math.min(pos,nonLoc(t));tot+=pos-pris;l.repris=(l.repris||0)+pris;}
+      else if(pos<0){back=Math.min(-pos,l.repris||0);tot+=pos+back;l.repris=(l.repris||0)-back;}
+      if(tot)await tBump(t,tot);
+      if(p.diff){deltas.push([t.id,v.lieu,p.diff]);n++;
+        await log('inventaire',a.nom,t.taille,p.diff,`${v.lieu} : attendu ${l.attendu} → compté ${l.compte} — ${etat==='applique'?((l.delta||0)?'réappliqué':'appliqué'):'application annulée'}${pris?' ('+pris+' repris du non localisé)':''}${back?' ('+back+' remis en non localisé)':''} — inventaire du ${fDT(v.date)}`);}
+      l.delta=etat==='applique'?lnEc(l):0;l.etat=etat;l.le=now;l.par=ME.nom;
+    }catch(e){err=e;break;}}
+  try{if(deltas.length)await locApply(deltas);(v.hist=v.hist||[]).push({statut:etat,le:now,par:ME.nom,note:plan.length+' ligne(s)'+(n?' · '+n+' correction(s) du stock':'')});await saveInv(v);}catch(e){err=err||e;}
+  if(err)toast('Erreur : '+errTxt(err)+' — ce qui a déjà été fait est enregistré','err');
+  else toast(etat==='applique'?(n?'✅ '+n+' correction(s) appliquée(s) au stock':'✅ Validé'):(n?'↩️ '+n+' correction(s) annulée(s)':'Gardé comme constat'));
+  reload();}
+async function invHist(){if(!$('inv-hist'))return;try{await loadInvs();}catch(e){}const el=$('inv-hist');if(!el||INV)return;
+  const html=INVS.map(v=>{const p=v.statut==='en_cours'?0:v.lignes.filter(lnPend).length,ec=v.lignes.filter(l=>l.compte!=null&&lnEc(l)).length;
+    return `<div class="row click" onclick="invOpen('${esc(v.id)}')"><div class="ic">📍</div><div class="g"><div class="t">${esc(v.lieu)}</div><div class="s">${fDT(v.date)} · ${esc(v.par||'?')} · ${v.lignes.length} taille(s) · ${ec?ec+' écart(s)':'aucun écart'}${p?' · <b>'+p+' à décider</b>':''}${v.commentaire?' · '+esc(v.commentaire):''}</div></div>${invPill(v)}</div>`;}).join('');
   const old=D.invs.map(i=>`<div class="row click" onclick="oldInv('${i.id}')"><div class="ic">🗂</div><div class="g"><div class="t">Inventaire général — ${esc(i.agent_nom||'?')}</div><div class="s">${fDT(i.created_at)} · ${i.statut==='applique'?'appliqué au stock':i.statut==='termine'?'terminé, pas encore appliqué':'en cours'}</div></div><span class="pill ${i.statut==='applique'?'p-ok':i.statut==='termine'?'p-warn':'p-mut'}">${esc(i.statut||'')}</span></div>`).join('');
   el.innerHTML=`<div class="card">${html||'<div class="empty">Aucun inventaire de lieu pour l\'instant.</div>'}</div>${old?`<div class="sec">Inventaires déjà faits (ancienne application)</div><div class="card">${old}</div>`:''}`;}
 async function oldInv(id){const inv=D.invs.find(i=>String(i.id)===String(id));
