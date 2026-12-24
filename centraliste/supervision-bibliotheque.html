@@ -1,3 +1,4 @@
+<!-- RDZ · supervision-bibliotheque · v3.2 · 2026-12-24 · impression : seul le rapport ouvert s'imprime (plus d'onglets ni de boutons, plus de rapport individuel mélangé au rapport client) ; aperçu des rapports individuels de nouveau visible à l'écran. -->
 <!-- RDZ · supervision-bibliotheque · v3.1 · 2026-12-16 · boutons sur fond clair (Nouveau comptage/filtrage, Générer le rapport, Voir / imprimer, Imprimer, Fermer l'aperçu) de nouveau lisibles : classes btn-act / btn-act-sec, bloc rdz-harmonisation inchangé. -->
 <!-- RDZ · supervision-bibliotheque · v3 · 2026-12-16 · boutons « ➕ Nouveau comptage » / « ➕ Nouveau filtrage » : la supervision peut créer un rapport bibliothèque (même formulaire que ✏️ Modifier, champs vides, date et heure du moment préremplies, poste « IHEID - MDP »). Insertion dans bibliotheque_comptages / bibliotheque_filtrages, id généré par la base, sans photo. -->
 <!-- RDZ · supervision-bibliotheque · 2026-10-10 · correctif heure de Genève : la date proposée/enregistrée était la date UTC (toISOString) — entre minuit et 2 h du matin, le rapport était daté de la VEILLE. Désormais date locale (ymdLocal). -->
@@ -148,9 +149,11 @@
     .rp .intraday-note{font-size:11.5px;color:var(--text2);font-style:italic;padding:.5rem 0}
 
     @media print{
-      .header,.content > .page-title,.content > .page-sub,#view-list,.toolbar,.footer{display:none!important;}
+      /* v3.2 : seul l'aperçu ouvert s'imprime, tout le reste de la page est masqué */
+      body > *:not(.rpwrap){display:none!important;}
       body{background:#fff;}
-      .rpwrap{display:block!important;margin:0;max-width:100%;}
+      .rpwrap{display:none!important;}
+      .rpwrap.open{display:block!important;margin:0!important;max-width:100%!important;}
       .rpwrap-toolbar{display:none!important;}
       .rp{box-shadow:none;max-width:100%;}
       .sec,.kpi-grid,.two-col,.action-grid,.prov-cards{break-inside:avoid;}
@@ -293,7 +296,7 @@
 </footer>
 
 <!-- APERÇU RAPPORT INDIVIDUEL (ancien format ronde) -->
-<div class="rpwrap" id="ind-wrap" style="max-width:800px;margin:20px auto;display:none">
+<div class="rpwrap" id="ind-wrap" style="max-width:800px;margin:20px auto">
   <div class="rpwrap-toolbar">
     <button class="btn-nav btn-act" onclick="window.print()">🖨 Imprimer</button>
     <div style="flex:1"></div>
