@@ -1,3 +1,4 @@
+<!-- RDZ · supervision-epi-mdp · v4 · 2026-12-24 · nom du PDF proposé à l'enregistrement : « IHEID - Couverture EPI MDP - MM.AAAA.pdf », selon le mois affiché. Rien d'autre ne change. -->
 <!-- RDZ · supervision-epi-mdp · v3 · 2026-12-24 · retrait de la partie « Détail des passages par jour » du rapport (doublon avec « Détail des présences ») et de sa case ; la liste de correction en bas de page, non imprimée, reste. -->
 <!-- RDZ · supervision-epi-mdp · v2 · 2026-12-24 · nouvelle partie « Détail des passages par jour » dans le rapport du mois (écran + impression), avec case pour la retirer ; liste de correction du bas de page regroupée par jour, dans l'ordre du mois. Calcul inchangé. -->
 <!-- RDZ · supervision-epi-mdp · v1 · 2026-12-24 · couverture EPI de la centrale feu MDP : lit les rapports « Tableau EPI (Manipulation Centrale Feu) » (journal_entrees, type personnalisé), calcule frise + graphique + tableau du mois, correction / ajout d'un passage, rapport client mensuel imprimable. Aucune nouvelle table : les fermetures IHEID sont dans supervision_reglages (clé epi_mdp_fermetures). -->
@@ -329,6 +330,8 @@ function moisLbl(m){ return ['janvier','février','mars','avril','mai','juin','j
 function render(){
   const mois = $('f-mois').value; if(!mois) return;
   const M = calcMois(mois);
+  // le navigateur propose le titre de la page comme nom du PDF : « IHEID - Couverture EPI MDP - 12.2026 » (.pdf ajouté par le navigateur)
+  document.title = 'IHEID - Couverture EPI MDP - '+mois.slice(5)+'.'+mois.slice(0,4);
   $('btn-print').disabled = !M.jours.length;
   $('rep-wrap').innerHTML = M.jours.length ? repHtml(M, mois) : `<div class="state-msg">Aucune donnée pour ${moisLbl(mois)}${M.premier?` (premier passage enregistré le ${fmtD(M.premier)})`:''}.</div>`;
   const pbs = M.jours.flatMap(j=>j.pb.map(p=>({ d:j.d, ...p })));
@@ -368,8 +371,7 @@ function repHtml(M, mois){
 }
 function printRep(){
   if($('alertes').innerHTML && !confirm('Des points restent à vérifier pour ce mois. Imprimer quand même ?')) return;
-  const t = document.title; document.title = 'Couverture-EPI-MDP-'+$('f-mois').value; // nom proposé pour le PDF
-  window.print(); document.title = t;
+  window.print();
 }
 
 /* ---------- correction / ajout d'un passage ---------- */
