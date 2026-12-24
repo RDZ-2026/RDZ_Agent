@@ -1,3 +1,4 @@
+<!-- RDZ · supervision-epi-mdp · v2 · 2026-12-24 · nouvelle partie « Détail des passages par jour » dans le rapport du mois (écran + impression), avec case pour la retirer ; liste de correction du bas de page regroupée par jour, dans l'ordre du mois. Calcul inchangé. -->
 <!-- RDZ · supervision-epi-mdp · v1 · 2026-12-24 · couverture EPI de la centrale feu MDP : lit les rapports « Tableau EPI (Manipulation Centrale Feu) » (journal_entrees, type personnalisé), calcule frise + graphique + tableau du mois, correction / ajout d'un passage, rapport client mensuel imprimable. Aucune nouvelle table : les fermetures IHEID sont dans supervision_reglages (clé epi_mdp_fermetures). -->
 <!DOCTYPE html>
 <html lang="fr">
@@ -84,6 +85,7 @@ table.etable td{padding:8px 10px;border-bottom:1px solid var(--line-soft);vertic
 .rep th{background:#1a1a1a;color:#fff;text-align:left;padding:5px}
 .rep td{border-bottom:1px solid #ddd;padding:4px 5px;vertical-align:top}
 .rep tbody{break-inside:avoid}
+.rep .pd{color:#2c6a1b;font-weight:700}.rep .pr{color:#b91c1c;font-weight:700}
 .rep .no{color:#b91c1c;font-weight:700}
 .rep .ft{margin-top:16px;border-top:3px solid var(--report-red);padding-top:8px;display:flex;justify-content:space-between;color:#4b5563;font-size:10px;break-inside:avoid}
 .rep .note{margin-top:8px;color:#4b5563;font-size:10.5px}
@@ -95,6 +97,7 @@ table.etable td{padding:8px 10px;border-bottom:1px solid var(--line-soft);vertic
   #rep-wrap{max-width:none!important;padding:0!important;margin:0!important}
   .rep{box-shadow:none;padding:0;margin:0}
   .rep .detail{break-before:page}
+  .rep h2{break-after:avoid}
   @page{size:A4;margin:12mm}
 }
 </style>
@@ -182,6 +185,7 @@ table.etable td{padding:8px 10px;border-bottom:1px solid var(--line-soft);vertic
     <span class="tlabel">Couvert à partir de</span>
     <select class="tsel" id="f-min" onchange="render()"><option value="3">3 EPI</option><option value="2">2 EPI</option><option value="1">1 EPI</option></select>
     <label class="tchk"><input type="checkbox" id="f-noms" checked onchange="render()"> Détail avec les noms</label>
+    <label class="tchk"><input type="checkbox" id="f-pass" checked onchange="render()"> Détail des passages</label>
     <span style="flex:1"></span>
     <button class="btn-nav btn-act-sec" onclick="openFermetures()">📅 Fermetures</button>
     <button class="btn-nav btn-act" onclick="openEdit(null)">➕ Passage</button>
@@ -315,6 +319,11 @@ function calcMois(mois){
     couvert:jours.reduce((t,j)=>t+j.couvert,0), total:jours.reduce((t,j)=>t+j.total,0) };
 }
 
+/* passages du mois regroupés par jour, dans l'ordre chronologique */
+function parJour(ps){
+  const m = {}; ps.forEach(p=>(m[p.date]=m[p.date]||[]).push(p));
+  return Object.keys(m).sort().map(d=>[d, m[d].sort((a,b)=>(a.min??-1)-(b.min??-1) || String(a.raw.created_at||'').localeCompare(String(b.raw.created_at||'')))]);
+}
 /* ---------- affichage ---------- */
 function moveMonth(n){ let [y,m]=($('f-mois').value||ymdLocal().slice(0,7)).split('-').map(Number); m+=n; if(m<1){m=12;y--;} if(m>12){m=1;y++;} $('f-mois').value=y+'-'+p2(m); render(); }
 function moisLbl(m){ return ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][+m.slice(5)-1]+' '+m.slice(0,4); }
@@ -327,9 +336,8 @@ function render(){
   M.ps.filter(p=>!p.mode || p.min==null).forEach(p=>pbs.push({ d:p.date, t:'mode ou heure non renseigné : passage ignoré', id:p.id }));
   $('alertes').innerHTML = pbs.length ? `<div class="alert"><b class="t">⚠️ À vérifier avant l'envoi au client (${pbs.length})</b>${pbs.sort((a,b)=>a.d.localeCompare(b.d)).map(p=>
     `<div class="li"><span><b>${dayLbl(p.d)}</b> — ${esc(p.t)}</span>${p.id ? `<button class="row-act" onclick="openEdit('${esc(p.id)}')">✏️ Corriger</button>` : `<button class="row-act" onclick="openEdit(null,'${p.d}','${p.mode}')">➕ Ajouter</button>`}</div>`).join('')}</div>` : '';
-  const L = M.ps.slice().sort((a,b)=>(b.date+p2(b.min||0).padStart(4,'0')).localeCompare(a.date+p2(a.min||0).padStart(4,'0')));
-  $('liste').innerHTML = L.length ? `<table class="etable"><thead><tr><th>Date</th><th>Heure</th><th>Passage en</th><th>EPI présents</th><th>Agent</th><th></th></tr></thead><tbody>${L.map(p=>
-    `<tr><td style="white-space:nowrap">${dayLbl(p.date)}</td><td>${p.min==null?'—':hm(p.min)}</td><td><span class="pm ${p.mode||''}">${esc(p.modeTxt||'—')}</span></td><td>${esc(p.epis.join(', ')||'—')}</td><td>${esc(p.agent)}</td><td>${p.lock?`<span class="lk">${p.lock}</span>`:`<button class="row-act" onclick="openEdit('${esc(p.id)}')">✏️ Modifier</button>`}</td></tr>`).join('')}</tbody></table>` : '<div class="state-msg">Aucun passage enregistré ce mois.</div>';
+  $('liste').innerHTML = M.ps.length ? `<table class="etable"><thead><tr><th>Date</th><th>Heure</th><th>Passage en</th><th>EPI présents</th><th>Agent</th><th></th></tr></thead><tbody>${parJour(M.ps).map(([d,l])=>l.map((p,i)=>
+    `<tr>${i?'':`<td rowspan="${l.length}" style="white-space:nowrap"><b>${dayLbl(d)}</b></td>`}<td>${p.min==null?'—':hm(p.min)}</td><td><span class="pm ${p.mode||''}">${esc(p.modeTxt||'—')}</span></td><td>${esc(p.epis.join(', ')||'—')}</td><td>${esc(p.agent)}</td><td>${p.lock?`<span class="lk">${p.lock}</span>`:`<button class="row-act" onclick="openEdit('${esc(p.id)}')">✏️ Modifier</button>`}</td></tr>`).join('')).join('')}</tbody></table>` : '<div class="state-msg">Aucun passage enregistré ce mois.</div>';
 }
 function repHtml(M, mois){
   const pct = M.total ? M.couvert/M.total : 0, C = 2*Math.PI*52, pc = (pct*100).toFixed(1).replace('.',',')+' %';
@@ -346,6 +354,7 @@ function repHtml(M, mois){
       return `<tr>${jour}${c.map((x,k)=>`<td>${x?esc(x):(k<M.minEpi?'<span class="no">absent</span>':'—')}</td>`).join('')}<td style="white-space:nowrap">${hm(s.de)} – ${s.vers==null?(j.fin<H1?'en cours':'…'):hm(s.vers)}</td><td class="${s.ok?'':'no'}" style="white-space:nowrap">${s.ok?dur(s.dur):'Non couvert'}</td><td>${esc(s.obs)}</td></tr>`;
     }).join('')+'</tbody>';
   }).join('');
+  const passages = parJour(M.ps).map(([d,l])=>'<tbody>'+l.map((p,i)=>`<tr>${i?'':`<td rowspan="${l.length}" style="white-space:nowrap"><b>${dayLbl(d)}</b></td>`}<td>${p.min==null?'—':hm(p.min)}</td><td class="${p.mode==='dif'?'pd':'pr'}" style="white-space:nowrap">${esc(p.modeTxt||'—')}</td><td>${noms?esc(p.epis.join(', ')||'—'):(p.epis.length||'—')}</td>${noms?`<td>${esc(p.agent)}</td>`:''}</tr>`).join('')+'</tbody>').join('');
   const du = M.jours[0].d, au = M.jours[M.jours.length-1].d;
   const partiel = (M.premier>mois+'-01' && M.premier.slice(0,7)===mois) || ymdLocal().slice(0,7)===mois;
   return `<div class="rep">
@@ -356,6 +365,7 @@ function repHtml(M, mois){
     <h2>Frise de présence</h2><div class="ax">${[8,9,10,11,12,13,14,15,16,17].map(h=>`<span style="left:${pos(h*60)}">${p2(h)}:00</span>`).join('')}</div>${frise}
     <div class="note">Vert : centrale en mode différé avec au moins ${M.minEpi} EPI. Rose : période non couverte. Hors week-ends, jours fériés et fermetures.</div>
     ${noms?`<div class="detail"><h2>Détail des présences</h2><table><thead><tr><th>Date</th><th>EPI 1</th><th>EPI 2</th><th>EPI 3 et +</th><th>Mode différé</th><th>Couvert</th><th>Observation</th></tr></thead>${lignes}</table></div>`:''}
+    ${$('f-pass').checked?`<div class="detail"><h2>Détail des passages par jour</h2><table><thead><tr><th>Date</th><th>Heure</th><th>Passage en</th><th>${noms?'EPI présents':'Nombre d\'EPI'}</th>${noms?'<th>Agent</th>':''}</tr></thead>${passages}</table></div>`:''}
     <div class="ft"><span>Document confidentiel — usage exclusif client IHEID<br>RDZ Security Management SA — Genève</span><span style="text-align:right">contact@rdz-security-management.ch · +41 22 552 26 99<br>Quai du Seujet 22 · 1201 Genève</span></div>
   </div>`;
 }
