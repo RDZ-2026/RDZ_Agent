@@ -1,4 +1,4 @@
-<!-- RDZ · consignes · v4 · 2026-12-18 · pièce jointe PDF facultative par consigne (ex. ordre de service) : bucket Storage « consignes-pdf », colonnes consignes.pdf_url / pdf_nom / pdf_path (migration-consignes-pdf.sql) ; lien « 📎 » dans la liste, mention dans l'impression ; remplacement/retrait en modification, fichier supprimé avec la consigne. v3 · 2026-11-27 · champs facultatifs « Titre » et « Rubrique » (colonnes consignes.titre / consignes.rubrique, migration-consignes-titre-rubrique.sql) : utiles pour les longues consignes permanentes (ex. hôpital), affichés dans la liste, l'impression et la prise de poste. v2 · 2026-08-08 -->
+<!-- RDZ · consignes · v5 · 2026-12-28 · bouton « 📍 Postes & sites » : relie chaque poste de prise de service (radio_postes) aux sites dont les consignes doivent être validées avant de pouvoir prendre son service (table poste_sites, migration-poste-sites.sql ; contrôle dans application/mobile.html v7.3). v4 · 2026-12-18 · pièce jointe PDF facultative par consigne (ex. ordre de service) : bucket Storage « consignes-pdf », colonnes consignes.pdf_url / pdf_nom / pdf_path (migration-consignes-pdf.sql) ; lien « 📎 » dans la liste, mention dans l'impression ; remplacement/retrait en modification, fichier supprimé avec la consigne. v3 · 2026-11-27 · champs facultatifs « Titre » et « Rubrique » (colonnes consignes.titre / consignes.rubrique, migration-consignes-titre-rubrique.sql) : utiles pour les longues consignes permanentes (ex. hôpital), affichés dans la liste, l'impression et la prise de poste. v2 · 2026-08-08 -->
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -278,6 +278,7 @@
       <a class="btn-nav" href="../index.html">← Accueil</a>
       <button class="btn-nav" onclick="showPrint()">Imprimer</button>
       <button class="btn-nav" id="btn-toggle-agenda" onclick="toggleAgendaView()">🗓 Vue agenda</button>
+      <button class="btn-nav" onclick="openPostes()">📍 Postes &amp; sites</button>
       <button class="btn-nav btn-nav-accent" onclick="openAdd()">+ Nouvelle consigne</button>
     </nav>
   </div>
@@ -379,6 +380,19 @@
     <div class="modal-footer">
       <button class="mbtn mbtn-cancel" onclick="closeSiteModal()">Annuler</button>
       <button class="mbtn mbtn-save" onclick="saveSite()">✓ Ajouter</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL POSTES & SITES (v5) -->
+<div class="modal-overlay" id="modal-postes">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-title">Postes &amp; sites — consignes obligatoires</div>
+    <div class="field-hint" style="margin-bottom:14px">Cochez, pour chaque poste, les sites dont les consignes doivent être validées par l'agent avant qu'il puisse appuyer sur « Je prends mon service ». Un poste sans site coché n'est pas bloqué.</div>
+    <div id="postes-body" style="max-height:60vh;overflow-y:auto"></div>
+    <div class="modal-footer">
+      <button class="mbtn mbtn-cancel" onclick="closePostes()">Fermer</button>
+      <button class="mbtn mbtn-save" id="btn-save-postes" onclick="savePostes()">✓ Enregistrer</button>
     </div>
   </div>
 </div>
@@ -726,6 +740,56 @@ async function deleteSite(id) {
   setSaveStatus('saved', 'Supprimé ✓');
   setTimeout(() => setSaveStatus('', 'Connecté'), 3000);
   render();
+}
+
+// ─── POSTES & SITES (v5) ─────────────────────────────────────────────────────
+let postesList = [], posteLinks = new Set();   // « poste_id|site_id »
+async function openPostes() {
+  const body = document.getElementById('postes-body');
+  body.innerHTML = '<div class="field-hint">Chargement…</div>';
+  document.getElementById('modal-postes').classList.add('open');
+  const [{ data: p, error: pe }, { data: l, error: le }] = await Promise.all([
+    sb.from('radio_postes').select('*').eq('actif', true).order('ordre').order('nom'),
+    sb.from('poste_sites').select('poste_id,site_id')
+  ]);
+  if (pe || le) {
+    body.innerHTML = `<div style="color:#b91c1c;font-size:13px">Impossible de charger les postes : ${escTxt((pe || le).message)}<br><small>La migration migration-poste-sites.sql a-t-elle été exécutée ?</small></div>`;
+    return;
+  }
+  postesList = p || [];
+  posteLinks = new Set((l || []).map(x => String(x.poste_id) + '|' + String(x.site_id)));
+  if (!postesList.length) { body.innerHTML = '<div class="field-hint">Aucun poste actif.</div>'; return; }
+  body.innerHTML = postesList.map(po => `
+    <div style="border:1px solid var(--rdz-border);border-radius:4px;padding:10px 12px;margin-bottom:10px">
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px">${escTxt(po.nom)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px">
+        ${sites.map(si => `<label style="display:flex;gap:6px;align-items:center;font-size:13px;font-weight:normal;text-transform:none;letter-spacing:0;cursor:pointer">
+          <input type="checkbox" data-poste="${escTxt(po.id)}" data-site="${escTxt(si.id)}" ${posteLinks.has(String(po.id) + '|' + String(si.id)) ? 'checked' : ''} style="width:auto">
+          ${escTxt(si.nom)}</label>`).join('')}
+      </div>
+    </div>`).join('');
+}
+function closePostes() { document.getElementById('modal-postes').classList.remove('open'); }
+async function savePostes() {
+  const btn = document.getElementById('btn-save-postes');
+  const want = new Set([...document.querySelectorAll('#postes-body input[type=checkbox]:checked')].map(c => c.dataset.poste + '|' + c.dataset.site));
+  const toAdd = [...want].filter(k => !posteLinks.has(k)).map(k => { const [poste_id, site_id] = k.split('|'); return { poste_id, site_id }; });
+  const toDel = [...posteLinks].filter(k => !want.has(k));
+  btn.disabled = true; setSaveStatus('saving', 'Enregistrement…');
+  try {
+    if (toAdd.length) { const { error } = await sb.from('poste_sites').insert(toAdd); if (error) throw error; }
+    for (const k of toDel) {
+      const [poste_id, site_id] = k.split('|');
+      const { error } = await sb.from('poste_sites').delete().eq('poste_id', poste_id).eq('site_id', site_id);
+      if (error) throw error;
+    }
+    posteLinks = want;
+    setSaveStatus('saved', 'Postes enregistrés ✓');
+    setTimeout(() => setSaveStatus('', 'Connecté'), 3000);
+    closePostes();
+  } catch (err) {
+    console.error(err); setSaveStatus('error', 'Erreur'); alert('Erreur : ' + err.message);
+  } finally { btn.disabled = false; }
 }
 
 // ─── PRINT ───────────────────────────────────────────────────────────────────
