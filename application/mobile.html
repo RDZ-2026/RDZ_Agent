@@ -1,4 +1,5 @@
-<!-- RDZ · mobile · v7.2 · 2026-12-16 · RADIO RETIRÉE : bouton « Radio » supprimé, plus de SOS flottant, pastille, bandeaux ni notifications radio (RADIO_ACTIVE = false, service worker radio-sw désinscrit). Le choix du POSTE à « Je prends mon service » est conservé (enregistré dans radio_services pour usage futur), sans mention de la radio.
+<!-- RDZ · mobile · v7.3 · 2026-12-28 · BLOCAGE PRISE DE SERVICE : si le poste choisi (ex. Hôpital de la Tour) est relié à des sites (table poste_sites, réglée dans centraliste/consignes.html → « 📍 Postes & sites ») et qu'une consigne active d'un de ces sites n'a jamais été validée par l'agent (nouvelle ou texte modifié, même règle que prise-de-poste.html v4.7), « Je prends mon service » est refusé avec le message « Nouvelle consigne à valider… » et un bouton vers les consignes. Hors réseau : contrôle sur la dernière copie locale (rdz_blocage_cache) ; sans copie, comportement d'avant. Poste sans site relié : comportement d'avant. Nécessite migration-poste-sites.sql.
+     v7.2 · 2026-12-16 · RADIO RETIRÉE : bouton « Radio » supprimé, plus de SOS flottant, pastille, bandeaux ni notifications radio (RADIO_ACTIVE = false, service worker radio-sw désinscrit). Le choix du POSTE à « Je prends mon service » est conservé (enregistré dans radio_services pour usage futur), sans mention de la radio.
      v7.1 · 2026-12-08 · carte « Ronde EPI » ajoutée dans « Outil terrain », juste sous « Rondes » (equipements-agent.html). Rien d'autre ne change. -->
 <!-- RDZ · mobile · v7.0 · 2026-11-25 · carte « Rondes » ajoutée dans « Outil terrain », juste sous « Rapport » (ronde-agent.html). Rien d'autre ne change. -->
 <!-- RDZ · mobile · v6.9 · 2026-11-04 · lecture automatique retirée (pastille « Touchez ici pour activer le son radio » supprimée) ; nouveau vocal = bandeau persistant « Nouveau message radio » + notification système du téléphone (son et vibration du téléphone, via radio-sw.js), y compris hors de la radio. Bouton « 🔔 Activer les notifications radio » une seule fois par téléphone.
@@ -133,6 +134,12 @@ main{flex:1;padding:16px}
 .svc-radio .svc-postes{margin:10px 0 8px}
 .svc-radio button.lnk{background:none;border:0;color:#d71920;font:inherit;font-weight:800;padding:4px 0;cursor:pointer}
 .svc-err2{color:#b91c1c;font-size:12.5px;margin:8px 2px 0;line-height:1.45}
+/* v7.3 : blocage « consigne à valider » */
+.svc-block{margin:10px 0 4px;padding:13px 14px;border-radius:14px;background:#fef2f2;border:1.5px solid #fca5a5;color:#7f1d1d;font-size:13.5px;line-height:1.45}
+.svc-block b{display:block;font-size:14.5px;margin-bottom:4px;color:#b91c1c}
+.svc-block ul{margin:7px 0 10px 18px;padding:0}
+.svc-block li{margin:2px 0}
+.svc-block a{display:block;text-align:center;padding:12px;border-radius:12px;background:#b91c1c;color:#fff;font-weight:800;text-decoration:none}
 </style>
 <style id="rdz-mobile-premium">
 :root{--red:#e3062c;--red-dark:#bf0b28;--navy:#142130;--navy2:#223241;--ink:#102033;--muted:#63758f;--line:#dbe3ec;--bg:#eef3f7;--paper:#fff;--radius-card:17px;--radius-section:17px;--font:Inter,"Segoe UI",Arial,sans-serif}
@@ -1688,6 +1695,7 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
        hors réseau ; si aucun poste n'est connu, bouton comme avant, sans poste. */
   const LS_POSTES = 'rdz_radio_postes', LS_RADIO = 'rdz_radio_service';
   let postes = null, occupe = {}, radioSvc = null, pick = null, radioErr = '', radioBusy = false;
+  let blockInfo = null;   // v7.3 : { poste, items:[{site_id, site_nom, titre}] }
   try { postes = JSON.parse(localStorage.getItem(LS_POSTES) || 'null'); } catch(e) {}
   const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   async function loadPostes(id){
@@ -1715,7 +1723,9 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
     }).join('') + '</div>';
   }
   function bindPostes(){
-    zone.querySelectorAll('.svc-p[data-poste]').forEach(b => b.onclick = () => { pick = b.dataset.poste; radioErr = ''; renderStart(lastState, lastDebut); });
+    zone.querySelectorAll('.svc-p[data-poste]').forEach(b => b.onclick = () => { pick = b.dataset.poste; radioErr = ''; blockInfo = null; renderStart(lastState, lastDebut); });
+    const bl = document.getElementById('svc-block-go');
+    if (bl) bl.onclick = () => { try { localStorage.setItem('rdz_agent_last_site', bl.dataset.site || 'all'); } catch(e) {} };
   }
   let lastState = 'off', lastDebut = null;
   function renderStart(state, debut){
@@ -1739,6 +1749,7 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
         '<button type="button" class="svc-start" id="svc-start-btn"' + (withPostes && !chosen ? ' disabled' : '') + '>' +
           (withPostes ? (chosen ? '✅ Je prends mon service · ' + escH(chosen.nom) : 'Choisissez votre poste') : '✅ Je prends mon service') + '</button>' +
         (radioErr ? '<div class="svc-err2">' + escH(radioErr) + '</div>' : '') +
+        (blockInfo ? blockHtml(blockInfo) : '') +
         '<div class="svc-start-note">Après avoir lu les consignes et pris le véhicule si besoin.' + '' + '</div>';
       document.getElementById('svc-start-btn').onclick = startService;
       bindPostes();
@@ -1788,6 +1799,60 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
       return !!(data && data.length);
     } catch(e) { return null; }   // hors réseau : inconnu
   }
+  /* ── v7.3 : BLOCAGE « NOUVELLE CONSIGNE À VALIDER » ───────────────────────
+     Poste relié à des sites (poste_sites) → toute consigne active de ces sites doit
+     avoir été validée au moins une fois par l'agent (même id + même texte), sinon la
+     prise de service est refusée. Même empreinte que prise-de-poste.html (v4.7). */
+  const LS_BLOC = 'rdz_blocage_cache';
+  function txtHashB(t){ let h = 5381; const s2 = String(t || ''); for (let i = 0; i < s2.length; i++) h = ((h << 5) + h + s2.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  const consKeyB = c => c.id + '|' + txtHashB(c.texte);
+  function blockHtml(b){
+    const sitesU = [...new Set(b.items.map(x => x.site_id))];
+    return '<div class="svc-block"><b>⚠️ Attention, nouvelle consigne à valider</b>' +
+      'Validez-la dans les consignes avant d\u2019effectuer votre prise de service.' +
+      '<ul>' + b.items.slice(0, 6).map(x => '<li>' + escH(x.site_nom) + (x.titre ? ' \u2014 ' + escH(x.titre) : '') + '</li>').join('') +
+      (b.items.length > 6 ? '<li>\u2026 et ' + (b.items.length - 6) + ' autre(s)</li>' : '') + '</ul>' +
+      '<a id="svc-block-go" href="prise-de-poste.html" data-site="' + (sitesU.length === 1 ? escH(sitesU[0]) : 'all') + '">📋 Ouvrir les consignes</a></div>';
+  }
+  function withTimeout(p, ms){ return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]); }
+  // Retour : { items:[...] } (vide = OK) | null (impossible de vérifier, ni réseau ni copie locale)
+  async function consignesABloquer(agentId, posteId){
+    let cache = null; try { cache = JSON.parse(localStorage.getItem(LS_BLOC) || 'null'); } catch(e) {}
+    let liens = null, cons = null, sitesL = null, vus = null;
+    try {
+      const [l, c, si, lu] = await withTimeout(Promise.all([
+        sb.from('poste_sites').select('poste_id,site_id'),
+        sb.from('consignes').select('id,site_id,titre,texte,date_debut,date_fin'),
+        sb.from('sites').select('id,nom'),
+        sb.from('consignes_lectures').select('consignes_json').eq('agent_id', String(agentId)).order('validated_at', { ascending: false }).limit(1000)
+      ]), 6000);
+      if (l.error || c.error || si.error || lu.error) throw (l.error || c.error || si.error || lu.error);
+      liens = l.data || []; cons = c.data || []; sitesL = si.data || [];
+      vus = [];
+      (lu.data || []).forEach(r => (Array.isArray(r.consignes_json) ? r.consignes_json : []).forEach(x => { if (x && x.id) vus.push(consKeyB(x)); }));
+      try { localStorage.setItem(LS_BLOC, JSON.stringify({ agent: String(agentId), liens, cons, sites: sitesL, vus })); } catch(e) {}
+    } catch(e) {
+      if (!cache) return null;
+      liens = cache.liens || []; cons = cache.cons || []; sitesL = cache.sites || [];
+      vus = String(cache.agent) === String(agentId) ? (cache.vus || []) : [];
+    }
+    const connus = new Set(vus);
+    // Copie locale de prise-de-poste.html (validations faites hors réseau, pas encore envoyées)
+    try { const all = JSON.parse(localStorage.getItem('rdz_consignes_connues') || '{}'); (all[String(agentId)] || []).forEach(k => connus.add(k)); } catch(e) {}
+    try {
+      JSON.parse(localStorage.getItem('rdz_sync_queue') || '[]').forEach(it => {
+        if (it && it.table === 'consignes_lectures' && it.row && String(it.row.agent_id) === String(agentId))
+          (it.row.consignes_json || []).forEach(x => { if (x && x.id) connus.add(consKeyB(x)); });
+      });
+    } catch(e) {}
+    const siteIds = new Set(liens.filter(x => String(x.poste_id) === String(posteId)).map(x => String(x.site_id)));
+    if (!siteIds.size) return { items: [] };
+    const ref = (typeof serviceDate === 'function') ? serviceDate() : new Date().toISOString().slice(0,10);
+    const nomSite = id => { const x = sitesL.find(z => String(z.id) === String(id)); return x ? x.nom : 'Site'; };
+    const items = cons.filter(c => siteIds.has(String(c.site_id)) && (!c.date_debut || c.date_debut <= ref) && (!c.date_fin || c.date_fin >= ref) && !connus.has(consKeyB(c)))
+      .map(c => ({ site_id: c.site_id, site_nom: nomSite(c.site_id), titre: c.titre || '' }));
+    return { items };
+  }
   let busy = false;
   async function startService(){
     const id = localStorage.getItem('rdz_agent_id'); if (!id || busy) return;
@@ -1795,6 +1860,18 @@ window.addEventListener('pageshow', e=>{ if(e.persisted && document.getElementBy
     busy = true;
     const btn = document.getElementById('svc-start-btn');
     if (btn) { btn.disabled = true; btn.textContent = 'Vérification…'; }
+    // v7.3 : consignes non validées sur les sites du poste → prise de service refusée
+    blockInfo = null;
+    if (postes && postes.length && pick) {
+      const bloc = await consignesABloquer(id, pick);
+      if (bloc && bloc.items.length) {
+        busy = false;
+        blockInfo = { poste: pick, items: bloc.items };
+        if (navigator.vibrate) try { navigator.vibrate([80, 60, 80]); } catch(e) {}
+        renderStart('off');
+        return;
+      }
+    }
     const ok = await consignesValidees(id);
     busy = false;
     const msg = ok === false
