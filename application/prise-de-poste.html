@@ -1,4 +1,4 @@
-<!-- RDZ · prise-de-poste · v4.10 · 2026-12-18 · consignes : lien « 📎 » vers le PDF joint à la consigne (ex. ordre de service), s'il y en a un. v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
+<!-- RDZ · prise-de-poste · v4.11 · 2026-12-28 · le bouton « Je prends mon service » du bas de page est remplacé par un retour au menu : la prise de service se fait uniquement dans mobile.html (choix du poste + blocage si une consigne du poste n'est pas validée, mobile v7.3). Plus de « Prendre votre service quand même ? » ici. v4.10 · 2026-12-18 · consignes : lien « 📎 » vers le PDF joint à la consigne (ex. ordre de service), s'il y en a un. v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
      v4.6 · 2026-11-27 · retour au contenu de la v4.4 : le bloc « Consignes permanentes » de la v4.5 est retiré (les consignes de l'hôpital sont dans Mémo sites).
      v4.4 · 2026-11-04 · radio réactivée (RADIO_ACTIVE = true) : le bloc du haut s'appelle désormais « 📻 Mon poste radio » pour ne pas se confondre avec « ✅ Je prends mon service » (services_agents) en bas de page.
      v4.3 · 2026-10-19 · + bouton « Je prends mon service » en bas de page : ouvre un service (table services_agents, RDZSync, hors réseau OK) → voyant vert à côté du nom dans mobile.html ; avertit si des consignes du site ne sont pas encore validées. Nécessite migration-services-agents.sql.
@@ -789,6 +789,7 @@ async function render() {
   }
 
   el.innerHTML = html;
+  try { renderStartZone(); } catch (e) {}   // v4.11 : rappel des consignes à valider en bas de page
 }
 
 // ── PRISE DE SERVICE : CHOIX DU POSTE → CONNEXION RADIO (v4) ─────────────────
@@ -945,13 +946,19 @@ function renderStartZone() {
       <a class="svc-btn" href="mobile.html">‹ Retour au menu</a></div>`;
     return;
   }
+  // v4.11 : prise de service uniquement depuis le menu (mobile.html), où le blocage des consignes s'applique.
+  const isToday = (document.getElementById('date-select').value || today()) === today();
+  const pending = isToday ? PENDING_SITES.slice() : [];
   z.innerHTML = `<div class="svc-card">
     <div class="svc-title">🔴 Vous n'êtes pas encore en service</div>
-    <div class="svc-sub">Une fois les consignes lues (et le véhicule pris si besoin), confirmez votre prise de service.</div>
-    <button class="svc-btn go" id="svc-start-btn" onclick="startService()">✅ Je prends mon service</button></div>`;
+    ${pending.length
+      ? `<div class="svc-err" style="margin:0 0 10px">⚠️ Consignes encore à valider : ${pending.map(n => escHtml(n)).join(', ')}.<br>Validez-les ci-dessus avant de prendre votre service.</div>`
+      : `<div class="svc-sub">Consignes lues ? Retournez au menu, choisissez votre poste et appuyez sur « Je prends mon service ».</div>`}
+    <a class="svc-btn go" href="mobile.html">‹ Retour au menu pour prendre mon service</a></div>`;
 }
 
-function startService() {
+function startService() {   // v4.11 : plus appelé (bouton retiré), conservé pour mémoire
+  window.location.href = 'mobile.html'; return;
   if (svcLocal()) { renderStartZone(); return; }
   const isToday = (document.getElementById('date-select').value || today()) === today();
   const pending = isToday ? PENDING_SITES.slice() : [];
