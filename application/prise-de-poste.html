@@ -1,4 +1,4 @@
-<!-- RDZ · prise-de-poste · v4.11 · 2026-12-28 · le bouton « Je prends mon service » du bas de page est remplacé par un retour au menu : la prise de service se fait uniquement dans mobile.html (choix du poste + blocage si une consigne du poste n'est pas validée, mobile v7.3). Plus de « Prendre votre service quand même ? » ici. v4.10 · 2026-12-18 · consignes : lien « 📎 » vers le PDF joint à la consigne (ex. ordre de service), s'il y en a un. v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
+<!-- RDZ · prise-de-poste · v4.12 · 2026-12-28 · consignes : un lien « 📎 » par PDF joint (plusieurs PDF possibles, colonne consignes.pdfs ; repli sur l'ancien PDF unique). v4.11 · 2026-12-28 · le bouton « Je prends mon service » du bas de page est remplacé par un retour au menu : la prise de service se fait uniquement dans mobile.html (choix du poste + blocage si une consigne du poste n'est pas validée, mobile v7.3). Plus de « Prendre votre service quand même ? » ici. v4.10 · 2026-12-18 · consignes : lien « 📎 » vers le PDF joint à la consigne (ex. ordre de service), s'il y en a un. v4.9 · 2026-12-16 · radio retirée : bloc « 📻 Mon poste radio » masqué (RADIO_ACTIVE = false) ; le poste se choisit désormais au bouton « Je prends mon service » du menu (mobile.html). v4.8 · 2026-11-27 · correction : l'en-tête de version s'affichait en haut de la page. v4.7 · 2026-11-27 · consignes : une consigne déjà validée par l'agent lors d'une prise de poste précédente (même texte) ne lui est plus présentée « à lire » ; elle reste consultable dans « 📚 Consignes déjà lues ». Une consigne nouvelle ou dont le texte a changé repasse « à lire ». Basé sur l'historique consignes_lectures (copie locale pour le hors-ligne). Titre / rubrique affichés s'ils sont renseignés.
      v4.6 · 2026-11-27 · retour au contenu de la v4.4 : le bloc « Consignes permanentes » de la v4.5 est retiré (les consignes de l'hôpital sont dans Mémo sites).
      v4.4 · 2026-11-04 · radio réactivée (RADIO_ACTIVE = true) : le bloc du haut s'appelle désormais « 📻 Mon poste radio » pour ne pas se confondre avec « ✅ Je prends mon service » (services_agents) en bas de page.
      v4.3 · 2026-10-19 · + bouton « Je prends mon service » en bas de page : ouvre un service (table services_agents, RDZSync, hors réseau OK) → voyant vert à côté du nom dans mobile.html ; avertit si des consignes du site ne sont pas encore validées. Nécessite migration-services-agents.sql.
@@ -488,6 +488,10 @@ async function loadKnown() {
   }
   knownLoaded = true;
 }
+function consPdfsA(c) {   // v4.12 : plusieurs PDF (pdfs) ou ancien PDF unique
+  if (Array.isArray(c.pdfs) && c.pdfs.length) return c.pdfs.filter(p => p && p.url);
+  return c.pdf_url ? [{ url: c.pdf_url, nom: c.pdf_nom }] : [];
+}
 function consCard(c, badge) {
   return `<div class="cons-card">
     <div class="dot-green"></div>
@@ -495,7 +499,7 @@ function consCard(c, badge) {
       ${c.titre ? `<div class="cons-title">${escHtml(c.titre)}</div>` : ''}
       ${c.rubrique ? `<div class="cons-rub">${escHtml(c.rubrique)}</div>` : ''}
       <div class="cons-text">${escHtml(c.texte)}</div>
-      ${c.pdf_url ? `<a class="cons-pdf" href="${escHtml(c.pdf_url)}" target="_blank" rel="noopener">📎 ${escHtml(c.pdf_nom || 'Document PDF')}</a>` : ''}
+      ${consPdfsA(c).map(p => `<a class="cons-pdf" href="${escHtml(p.url)}" target="_blank" rel="noopener">📎 ${escHtml(p.nom || 'Document PDF')}</a>`).join(' ')}
       <div class="cons-dates">
         ${badge ? `<span class="badge-new">${badge}</span>` : ''}
         <span>📅 Dès le ${fmt(c.date_debut)}</span>
